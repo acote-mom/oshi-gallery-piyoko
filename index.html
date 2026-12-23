@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>推しギャラリー</title>
+<link id="appIconLink" rel="apple-touch-icon" sizes="180x180">
+<link id="appFavicon" rel="icon" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&family=Yomogi&family=M+PLUS+Rounded+1c:wght@700;800&family=Yuji+Syuku&display=swap" rel="stylesheet">
@@ -115,6 +117,7 @@
   #trNote { font-size:11px; color:#fbbf24; min-height:14px; margin-top:4px; text-align:center; }
   .photoBtns { margin-top:10px; }
   #photoMsg { font-size:12px; color:#fbbf24; min-height:16px; margin-top:5px; text-align:center; }
+  #iconMsg { font-size:12px; color:#fbbf24; min-height:16px; margin-top:5px; text-align:center; line-height:1.6; white-space:pre-line; }
   /* editor in "no photo" mode (opened from the empty state): caption parts hide */
   #editor.nophoto .photoOnly { display:none !important; }
   /* anniversary settings (inside editor) */
@@ -366,6 +369,10 @@
   </div>
   <input id="photoInput" type="file" accept="image/*" multiple style="display:none">
   <div id="photoMsg" class="photoOnly"></div>
+  <div class="rowBtns photoOnly">
+    <button class="abtn" id="iconBtn" type="button" data-i18n="iconBtn">この写真をアイコンにする</button>
+  </div>
+  <div id="iconMsg" class="photoOnly"></div>
   <button id="anniOpenBtn" type="button" data-i18n="anniOpen">記念日</button>
   <div id="anniPanel">
     <button class="abtn" id="bdayOpenBtn" type="button" data-i18n="bdayChange">誕生日を変更する</button>
@@ -695,7 +702,8 @@ ja: {
   limitPhotoTitle:"写真は5枚までだよ",
   limitPhotoMsg:"無料版では写真は5枚までだよ。全部使えるようにすると、写真が100枚まで入れられるよ",
   limitAnniTitle:"記念日は3つまでだよ",
-  limitAnniMsg:"無料版では記念日は3つまでだよ。全部使えるようにすると、記念日も無制限に入れられるよ"
+  limitAnniMsg:"無料版では記念日は3つまでだよ。全部使えるようにすると、記念日も無制限に入れられるよ",
+  iconBtn:"この写真をアイコンにする", iconDone:"アイコンにしたよ", iconGuide:"ホーム画面に反映するには、今のアイコンを長押しで削除してから、共有ボタン→「ホーム画面に追加」でもう一度追加してね", iconFail:"うまくいかなかったよ。もう一度試してね", iconNoPhoto:"写真が見つからなかったよ"
 },
 en: {
   wizCharQ:"Add a character?", yes:"Yes", no:"No",
@@ -752,7 +760,8 @@ en: {
   limitPhotoTitle:"Up to 5 photos in the free version",
   limitPhotoMsg:"The free version allows up to 5 photos. Unlock the full version to add up to 100 photos",
   limitAnniTitle:"Up to 3 anniversaries in the free version",
-  limitAnniMsg:"The free version allows up to 3 anniversaries. Unlock the full version for unlimited anniversaries"
+  limitAnniMsg:"The free version allows up to 3 anniversaries. Unlock the full version for unlimited anniversaries",
+  iconBtn:"Use this photo as the icon", iconDone:"Icon set", iconGuide:"To update the home-screen icon, delete the current one (long-press it), then add it again from the Share button → \"Add to Home Screen\"", iconFail:"It didn't work. Please try again", iconNoPhoto:"No photo found"
 },
 ko: {
   wizCharQ:"캐릭터를 넣을래?", yes:"네", no:"아니요",
@@ -809,7 +818,8 @@ ko: {
   limitPhotoTitle:"사진은 5장까지야",
   limitPhotoMsg:"무료 버전에서는 사진이 5장까지야. 전부 사용할 수 있게 하면 사진을 100장까지 넣을 수 있어",
   limitAnniTitle:"기념일은 3개까지야",
-  limitAnniMsg:"무료 버전에서는 기념일이 3개까지야. 전부 사용할 수 있게 하면 기념일도 무제한으로 넣을 수 있어"
+  limitAnniMsg:"무료 버전에서는 기념일이 3개까지야. 전부 사용할 수 있게 하면 기념일도 무제한으로 넣을 수 있어",
+  iconBtn:"이 사진을 아이콘으로 하기", iconDone:"아이콘으로 설정했어", iconGuide:"홈 화면 아이콘에 반영하려면, 지금 아이콘을 길게 눌러 삭제한 뒤 공유 버튼 → '홈 화면에 추가'로 다시 추가해줘", iconFail:"잘 안 됐어. 다시 시도해줘", iconNoPhoto:"사진을 찾을 수 없어"
 },
 zh: {
   wizCharQ:"要加角色吗？", yes:"要", no:"不要",
@@ -866,7 +876,8 @@ zh: {
   limitPhotoTitle:"照片最多5张哦",
   limitPhotoMsg:"免费版最多可以放5张照片。解锁全部功能后，最多可以放100张照片",
   limitAnniTitle:"纪念日最多3个哦",
-  limitAnniMsg:"免费版最多可以放3个纪念日。解锁全部功能后，纪念日也不限数量"
+  limitAnniMsg:"免费版最多可以放3个纪念日。解锁全部功能后，纪念日也不限数量",
+  iconBtn:"把这张照片设为图标", iconDone:"图标设置好了", iconGuide:"要让主屏幕图标更新，请先长按删除现在的图标，再点分享按钮→\"添加到主屏幕\"重新添加", iconFail:"没有成功，再试一次吧", iconNoPhoto:"找不到照片"
 }};
 /* count / cap messages (functions of n) */
 function capMsg(n) {
@@ -2223,6 +2234,7 @@ function openEditor() {
   document.getElementById("trPicker").classList.remove("open");
   refreshFontSel(); refreshPreview();
   setPhotoMsg("");
+  document.getElementById("iconMsg").textContent = "";
   updatePhotoControls();
   renderAnniList();
   refreshCharAddZone();
@@ -3178,6 +3190,7 @@ function doReset() {
   /* wipe in-memory state and go back to setup step 1 */
   setup = null; charSrc = null; photos = []; captions = {}; userAnni = [];
   galleryTitle = null; titleNone = false; applyTitle(); /* LS_TITLE (name or none-sentinel) went with the other mygallery_ keys */
+  applyStoredIcon(); /* LS_ICON went with the other mygallery_ keys too: the icon is back to the generated default */
   Object.keys(fpCache).forEach(k => delete fpCache[k]);
   order = []; orderPos = 0; currentIdx = 0; firstIdx = 0;
   anniMsg = null; anniDismissed = false;
@@ -3268,6 +3281,100 @@ window.addEventListener("resize", () => {
   mascotEl.style.top = Math.max(0, y) + "px";
   updateBubbleSide();
 });
+
+/* ================= home-screen icon: this photo / generated default =================
+   Tapping the icon button in the editor center-crops the current photo to a
+   square and keeps it in localStorage (mygallery_icon); it is re-applied on
+   every load. With no photo chosen, a generated purple camera-and-heart icon
+   is used — never the browser's page screenshot. まっさら removes
+   mygallery_icon with the other mygallery_ keys, and doReset calls
+   applyStoredIcon() so the default icon comes straight back. */
+const LS_ICON = "mygallery_icon";
+let defaultIconURL = null;
+function rrPath(x, px, py, w, h, r) {
+  x.beginPath();
+  x.moveTo(px + r, py);
+  x.arcTo(px + w, py, px + w, py + h, r);
+  x.arcTo(px + w, py + h, px, py + h, r);
+  x.arcTo(px, py + h, px, py, r);
+  x.arcTo(px, py, px + w, py, r);
+  x.closePath();
+}
+function heartPath(x, cx, cy, s) {
+  x.beginPath();
+  for (let i = 0; i <= 40; i++) {
+    const t = (i / 40) * Math.PI * 2;
+    const hx = 16 * Math.pow(Math.sin(t), 3);
+    const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    const px = cx + hx * s, py = cy - hy * s;
+    if (i === 0) x.moveTo(px, py); else x.lineTo(px, py);
+  }
+  x.closePath();
+}
+function makeDefaultIconURL() {
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 512;
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 512, 512);
+  g.addColorStop(0, "#a78bfa"); g.addColorStop(1, "#6d28d9");
+  x.fillStyle = g; x.fillRect(0, 0, 512, 512);
+  x.fillStyle = "#ffffff";
+  rrPath(x, 186, 138, 140, 58, 20); x.fill();
+  rrPath(x, 92, 182, 328, 206, 38); x.fill();
+  x.fillStyle = "#7c3aed";
+  x.beginPath(); x.arc(256, 285, 76, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#ffffff";
+  x.beginPath(); x.arc(256, 285, 47, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#c4b5fd";
+  x.beginPath(); x.arc(256, 285, 27, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#fbbf24";
+  x.beginPath(); x.arc(372, 226, 15, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#f472b6";
+  heartPath(x, 398, 392, 3.4); x.fill();
+  return c.toDataURL("image/png");
+}
+function applyIconURL(u) {
+  if (!u) return;
+  const link = document.getElementById("appIconLink");
+  if (link) link.href = u;
+  const fav = document.getElementById("appFavicon");
+  if (fav) fav.href = u;
+}
+function applyStoredIcon() {
+  let u = null;
+  try { u = localStorage.getItem(LS_ICON); } catch (e) {}
+  if (u) { applyIconURL(u); return; }
+  if (!defaultIconURL) { try { defaultIconURL = makeDefaultIconURL(); } catch (e) {} }
+  applyIconURL(defaultIconURL);
+}
+applyStoredIcon();
+(function () {
+  const btn = document.getElementById("iconBtn");
+  const msg = document.getElementById("iconMsg");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    const p = (typeof photos !== "undefined" && photos.length) ? photos[currentIdx] : null;
+    if (!p || !p.src) { if (msg) msg.textContent = t("iconNoPhoto"); return; }
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const size = 512, cv = document.createElement("canvas");
+        cv.width = size; cv.height = size;
+        const ctx = cv.getContext("2d");
+        const s = Math.min(im.naturalWidth, im.naturalHeight);
+        ctx.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+        let url = cv.toDataURL("image/png");
+        if (url.length > 900000) url = cv.toDataURL("image/jpeg", 0.88);
+        applyIconURL(url);
+        try { localStorage.setItem(LS_ICON, url); } catch (e) {}
+        if (msg) msg.textContent = t("iconGuide");
+        toast(t("iconDone"));
+      } catch (e) { if (msg) msg.textContent = t("iconFail"); }
+    };
+    im.onerror = () => { if (msg) msg.textContent = t("iconFail"); };
+    im.src = p.src;
+  });
+})();
 </script>
 </body>
 </html>
