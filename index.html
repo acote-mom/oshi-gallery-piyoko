@@ -607,7 +607,28 @@ const DEFAULT_ACCENT = "#8b5cf6";
    content: it lives in its own localStorage key and survives
    まっさら (full reset). */
 const UNLOCK_MODE = "code";   // "code" = web build (enter the 合言葉) / "iap" = app build (in-app purchase, NO code entry)
-const UNLOCK_CODE = "oshi500";   // <-- the unlock code (合言葉) buyers receive (web build only)
+/* The unlock code itself is NOT stored in this file (web build only).
+   Only a hash of it is kept, so opening / viewing the source of the
+   free file does not reveal the code buyers receive. This is a
+   deterrent against casual peeking and guessing, not strong DRM:
+   anyone who can edit localStorage directly can still flip the
+   unlocked flag (see the pre-sale notes). */
+const UNLOCK_CODE_HASH = "970bc291-15daf067";
+function unlockCodeHash(value) {
+  let fnv = 0x811c9dc5;
+  let djb = 5381;
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    fnv ^= c;
+    fnv = Math.imul(fnv, 0x01000193) >>> 0;
+    djb = ((djb * 33) + c) >>> 0;
+  }
+  const hex = (n) => ("00000000" + n.toString(16)).slice(-8);
+  return hex(fnv) + "-" + hex(djb);
+}
+function unlockCodeMatches(value) {
+  return unlockCodeHash(value) === UNLOCK_CODE_HASH;
+}
 const LS_UNLOCKED = "mygallery_unlocked";
 const FREE_PHOTOS = 5;
 const FREE_ANNI = 3;
@@ -3102,7 +3123,7 @@ document.getElementById("unlockOpenBtn").addEventListener("click", openUnlockPan
 document.getElementById("unlockCancelBtn").addEventListener("click", closeUnlockPanel);
 if (unlockOkBtn) unlockOkBtn.addEventListener("click", () => {
   if (UNLOCK_MODE !== "code" || !unlockInput) return;
-  if (unlockInput.value.trim() === UNLOCK_CODE) {
+  if (unlockCodeMatches(unlockInput.value.trim())) {
     unlocked = true;
     try { localStorage.setItem(LS_UNLOCKED, "1"); } catch (e) {}
     closeUnlockPanel();
