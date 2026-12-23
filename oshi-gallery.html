@@ -1,0 +1,3252 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>推しギャラリー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&family=Yomogi&family=M+PLUS+Rounded+1c:wght@700;800&family=Yuji+Syuku&display=swap" rel="stylesheet">
+<style>
+  :root { --acc:#8b5cf6; --accSoft:rgba(139,92,246,.42); --accText:#c4b5fd; --accInk:#ffffff; }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; overflow:hidden; background:#0d141d; }
+  body { font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans",sans-serif; color:#fff; }
+  /* iOS: a long-press on app UI must never summon the text-selection callout
+     (コピー/調べる/翻訳/検索) or start a selection. Real text fields are
+     excluded below and keep normal editing/selection behaviour. */
+  #stage, #wizard, #toast, .modal,
+  #stage *:not(input):not(textarea), #wizard *:not(input):not(textarea),
+  .modal *:not(input):not(textarea) {
+    -webkit-touch-callout:none; user-select:none; -webkit-user-select:none;
+  }
+  input, textarea { -webkit-touch-callout:default; user-select:text; -webkit-user-select:text; }
+  #stage { position:fixed; inset:0; overflow:hidden; background:#0d141d; touch-action:none; }
+  .slide { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; transition:opacity .6s ease; pointer-events:none; }
+  .slide.on { opacity:1; }
+  /* while .snap is on the stage, slide changes apply instantly — used
+     when a new navigation interrupts a fade that is still running */
+  #stage.snap .slide { transition:none !important; }
+  #vignette { position:absolute; inset:0; pointer-events:none; background:linear-gradient(to bottom, rgba(6,10,18,.28) 0%, rgba(0,0,0,0) 18%, rgba(0,0,0,0) 55%, rgba(6,10,18,.38) 100%); }
+  #appTitle { position:absolute; top:calc(env(safe-area-inset-top, 0px) + 12px); left:16px; max-width:calc(100vw - 180px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:"Shippori Mincho", serif; font-weight:800; font-size:22px; letter-spacing:.3em; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.55); pointer-events:auto; cursor:pointer; touch-action:none; z-index:5; transition:opacity .18s ease, transform .18s ease; }
+  /* long-press feedback while holding the title (same feel as the mascot) */
+  #appTitle.pressing { opacity:.72; transform:scale(1.04); }
+  /* invisible long-press target that stays in the title's place when the
+     title is set to "none", so the rename panel can always be reopened */
+  #titleHit { position:absolute; top:calc(env(safe-area-inset-top, 0px) + 4px); left:8px; width:min(240px, calc(100vw - 180px)); height:52px; min-height:44px; z-index:5; touch-action:none; display:none; cursor:pointer; }
+  #captionBand { position:absolute; left:0; right:0; bottom:24%; display:flex; justify-content:center; pointer-events:none; z-index:4; padding:0 18px; transition:bottom .3s ease; }
+  #stage.editing #captionBand { bottom:56%; }
+  #captionText { max-width:92%; text-align:center; font-size:30px; line-height:1.5; word-break:keep-all; overflow-wrap:break-word; color:#fff; text-shadow:0 2px 6px rgba(0,0,0,.75), 0 0 22px rgba(0,0,0,.45); white-space:pre-wrap; }
+  .f-mincho { font-family:"Shippori Mincho","Hiragino Mincho ProN",serif; font-weight:800; }
+  .f-hand   { font-family:"Yomogi","Hiragino Maru Gothic ProN",cursive; }
+  .f-round  { font-family:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif; font-weight:800; }
+  .f-brush  { font-family:"Yuji Syuku","Hiragino Mincho ProN",serif; }
+  /* mascot: the user's own character, auto cut-out and shown free at 1/4 screen width (no frame, no round clipping) */
+  #mascot { position:absolute; width:min(25vw, 150px); z-index:6; touch-action:none; cursor:pointer; display:none; transition:transform .18s ease; }
+  /* long-press feedback while holding the mascot */
+  #mascot.pressing { transform:scale(1.05); }
+  #mascotImg { width:100%; height:auto; display:block; pointer-events:none; animation:bob 2.6s ease-in-out infinite; filter:drop-shadow(0 6px 14px rgba(0,0,0,.35)); }
+  @keyframes bob { 0%,100%{ transform:translateY(0);} 50%{ transform:translateY(-5px);} }
+  #bubble { position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%); width:208px; max-width:208px; background:rgba(255,255,255,.97); color:#33424f; border-radius:16px; padding:9px 12px; font-size:14px; font-weight:700; line-height:1.65; text-align:center; word-break:keep-all; overflow-wrap:break-word; box-shadow:0 4px 14px rgba(0,0,0,.3); pointer-events:none; }
+  #bubble::after { content:""; position:absolute; top:100%; left:50%; transform:translateX(-50%); border:8px solid transparent; border-top-color:rgba(255,255,255,.97); border-bottom:0; }
+  #mascot.below #bubble { bottom:auto; top:calc(100% + 8px); }
+  #mascot.below #bubble::after { top:auto; bottom:100%; border-top-color:transparent; border-bottom-color:rgba(255,255,255,.97); border-top:0; border-bottom:8px solid rgba(255,255,255,.97); }
+  #bubble.pop { animation:pop .3s ease; }
+  @keyframes pop { 0%{ scale:.85; } 60%{ scale:1.06; } 100%{ scale:1; } }
+  /* prev / next buttons in the chosen accent color */
+  .navBtn { position:absolute; top:50%; transform:translateY(-50%); z-index:7; width:46px; height:46px; border-radius:50%; border:1px solid rgba(255,255,255,.55); background:var(--accSoft); color:#fff; font-size:28px; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; text-shadow:0 1px 4px rgba(0,0,0,.35); box-shadow:0 3px 10px rgba(0,0,0,.25); touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+  .navBtn:active { transform:translateY(-50%) scale(.93); }
+  #prevBtn { left:10px; }
+  #nextBtn { right:10px; }
+  /* anniversary overlay */
+  #anniOverlay { position:absolute; inset:0; display:none; align-items:flex-start; justify-content:center; pointer-events:none; z-index:8; padding:0 26px; padding-top:56vh; padding-top:56dvh; }
+  #anniOverlay.show { display:flex; }
+  #anniText { position:relative; max-width:100%; box-sizing:border-box; font-family:"Snell Roundhand","Apple Chancery","Playfair Display","Shippori Mincho","Hiragino Mincho ProN",Georgia,serif; font-weight:700; font-size:34px; line-height:1.55; text-align:center; word-break:keep-all; overflow-wrap:break-word; white-space:pre-wrap; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.6), 0 0 26px rgba(255,214,140,.55), 0 0 10px rgba(255,180,220,.45); }
+  .anniChar { display:inline-block; opacity:0; transform:translateY(8px); animation:anniReveal .45s ease forwards; }
+  @keyframes anniReveal { to { opacity:1; transform:translateY(0); } }
+  @media (prefers-reduced-motion: reduce) { .anniChar { animation:none; opacity:1; transform:none; } }
+  #anniText::before, #anniText::after { content:"\2726"; position:absolute; font-size:18px; color:#ffe9a8; -webkit-text-fill-color:#ffe9a8; animation:anniTwinkle 1.6s ease-in-out infinite; }
+  #anniText::before { top:-16px; left:-22px; }
+  #anniText::after { bottom:-14px; right:-20px; animation-delay:.8s; }
+  @keyframes anniTwinkle { 0%,100% { opacity:.15; transform:scale(.7) rotate(0deg); } 50% { opacity:1; transform:scale(1.15) rotate(25deg); } }
+  #anniBtn { position:absolute; top:calc(env(safe-area-inset-top, 0px) + 10px); right:calc(12px + 96px); z-index:7; width:40px; height:40px; border-radius:50%; border:1px solid rgba(255,255,255,.35); background:rgba(10,16,26,.35); color:#fff; font-size:18px; line-height:1; cursor:pointer; display:none; align-items:center; justify-content:center; padding:0; }
+  #anniBtn.show { display:flex; }
+  #anniBtn:active { transform:scale(.94); }
+  /* grid button, top-right corner of the stage */
+  #gridBtn { position:absolute; top:calc(env(safe-area-inset-top, 0px) + 10px); right:12px; z-index:7; height:40px; padding:0 14px; border-radius:999px; border:1px solid rgba(255,255,255,.55); background:var(--accSoft); color:#fff; font-size:14px; font-weight:700; letter-spacing:.08em; cursor:pointer; text-shadow:0 1px 4px rgba(0,0,0,.35); box-shadow:0 3px 10px rgba(0,0,0,.25); }
+  #gridBtn:active { transform:scale(.94); }
+  /* empty state (no photos yet) */
+  #emptyState { position:absolute; inset:0; z-index:5; display:none; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:24px; text-align:center; }
+  #emptyState.show { display:flex; }
+  #emptyState .emptyEmoji { font-size:54px; }
+  #emptyState h2 { font-size:20px; letter-spacing:.06em; }
+  #emptyAddBtn { min-height:56px; padding:14px 34px; border-radius:999px; border:none; background:var(--acc); color:var(--accInk); font-size:18px; font-weight:800; cursor:pointer; box-shadow:0 6px 18px rgba(0,0,0,.35); }
+  #emptyAddBtn:active { transform:scale(.96); }
+  #emptySettingsBtn { background:none; border:none; color:rgba(255,255,255,.75); font-size:13px; text-decoration:underline; cursor:pointer; padding:6px; }
+  /* editor modal (bottom sheet) */
+  .modal { position:fixed; left:0; right:0; bottom:0; top:auto; height:auto; max-height:94dvh; z-index:20; background:rgba(10,16,26,.97); border-radius:22px 22px 0 0; box-shadow:0 -10px 34px rgba(0,0,0,.55); display:none; flex-direction:column; padding:12px 14px calc(env(safe-area-inset-bottom, 0px) + 12px); overflow-y:auto; }
+  .modal.open { display:flex; animation:sheetUp .28s ease; }
+  @keyframes sheetUp { from { transform:translateY(24px); opacity:.4; } to { transform:translateY(0); opacity:1; } }
+  .modal h2 { font-family:"Shippori Mincho", serif; font-size:16px; letter-spacing:.12em; margin-bottom:8px; text-align:center; }
+  /* confirm panels float above every sheet and above the wizard */
+  .confirmModal { z-index:60; }
+  .confirmModal h2 { font-size:18px; line-height:1.6; }
+  .panelBg { position:absolute; inset:0; border-radius:22px 22px 0 0; overflow:hidden; pointer-events:none; z-index:0; }
+  .panelBgImg { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:.35; }
+  .panelBg::after { content:""; position:absolute; inset:0; background:rgba(10,16,26,.52); }
+  .modal > *:not(.panelBg) { position:relative; z-index:1; }
+  #sheetHead, #gridHead { touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; }
+  .sheetHandle { display:flex; justify-content:center; padding:0 0 6px; }
+  .sheetHandle .handleBar { width:44px; height:5px; border-radius:999px; background:rgba(255,255,255,.45); }
+  #capInput { width:100%; height:54px; border-radius:12px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; font-size:16px; padding:10px; resize:none; }
+  #capInput::placeholder { color:rgba(255,255,255,.45); }
+  .fontGrid { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin:8px 0 0; }
+  .fontOpt { border:2px solid rgba(255,255,255,.25); border-radius:10px; padding:6px 2px; text-align:center; font-size:15px; cursor:pointer; background:rgba(255,255,255,.05); color:#fff; }
+  .fontOpt small { display:block; font-size:9px; opacity:.75; margin-top:1px; font-family:sans-serif; }
+  .fontOpt.sel { border-color:var(--acc); background:var(--accSoft); }
+  .rowBtns { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .abtn { flex:1 1 auto; min-height:42px; border-radius:999px; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.1); color:#fff; font-size:14px; font-weight:700; cursor:pointer; padding:8px 10px; }
+  .abtn.primary { background:var(--acc); border-color:var(--acc); color:var(--accInk); }
+  .abtn:active { transform:scale(.97); }
+  .abtn.danger { border-color:rgba(248,113,113,.65); color:#fecaca; }
+  #trPicker { display:none; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  #trPicker.open { display:flex; }
+  #trPicker .trLang { flex:1 1 auto; min-height:38px; border-radius:999px; border:1px solid var(--acc); background:rgba(255,255,255,.06); color:#fff; font-size:14px; font-weight:700; cursor:pointer; padding:6px 8px; }
+  #trNote { font-size:11px; color:#fbbf24; min-height:14px; margin-top:4px; text-align:center; }
+  .photoBtns { margin-top:10px; }
+  #photoMsg { font-size:12px; color:#fbbf24; min-height:16px; margin-top:5px; text-align:center; }
+  /* editor in "no photo" mode (opened from the empty state): caption parts hide */
+  #editor.nophoto .photoOnly { display:none !important; }
+  /* anniversary settings (inside editor) */
+  #anniOpenBtn { display:block; margin:8px auto 0; background:none; border:none; color:var(--accText); font-size:13px; text-decoration:underline; cursor:pointer; padding:4px; }
+  #anniPanel { display:none; margin-top:10px; border:1px solid rgba(255,255,255,.2); border-radius:12px; padding:12px; background:rgba(255,255,255,.05); }
+  #anniPanel.open { display:block; }
+  #anniPanel h3 { font-size:14px; text-align:center; margin-bottom:10px; letter-spacing:.08em; }
+  .anniFormRow { display:flex; gap:8px; align-items:center; justify-content:center; flex-wrap:wrap; }
+  .anniFormRow select { background:rgba(255,255,255,.1); color:#fff; border:1px solid rgba(255,255,255,.3); border-radius:8px; font-size:15px; padding:8px; }
+  .anniFormRow select option { color:#000; }
+  #anniMsg, #anniEditMsg, #bdayMsg { width:100%; margin-top:10px; border-radius:10px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; font-size:16px; padding:10px; }
+  #anniMsg::placeholder, #anniEditMsg::placeholder, #bdayMsg::placeholder { color:rgba(255,255,255,.45); }
+  #anniAddBtn { margin-top:10px; width:100%; }
+  /* birthday settings button at the top of the anniversary section */
+  #bdayOpenBtn { width:100%; margin-bottom:10px; }
+  #anniList { margin-top:12px; max-height:36vh; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  .anniTag { font-size:10px; font-weight:700; color:var(--accInk); background:var(--acc); border-radius:999px; padding:2px 7px; white-space:nowrap; }
+  .anniTag.usr { background:#a5b4fc; color:#1e1b4b; }
+  .anniAct { background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.3); color:#fff; border-radius:999px; font-size:12px; padding:5px 10px; cursor:pointer; white-space:nowrap; }
+  #anniEditForm { display:none; margin-top:12px; border:1px solid rgba(255,255,255,.35); border-radius:12px; padding:12px; background:rgba(255,255,255,.06); }
+  #anniEditForm.open { display:block; }
+  #anniEditForm h4 { font-size:13px; text-align:center; margin-bottom:8px; letter-spacing:.06em; }
+  .anniItem { display:flex; align-items:center; gap:8px; padding:7px 4px; border-top:1px solid rgba(255,255,255,.12); font-size:14px; }
+  .anniItem .anniDate { color:var(--accText); font-weight:700; white-space:nowrap; }
+  .anniItem .anniMsgText { flex:1; word-break:break-all; }
+  #anniEmpty { font-size:12px; opacity:.65; text-align:center; padding:6px 0 2px; }
+  /* character recovery: add a character from the editor when none exists */
+  #charAddZone { margin-top:16px; }
+  #charAddBtn { width:100%; }
+  /* freemium: unlock entry in the editor sheet */
+  #unlockZone { margin-top:16px; }
+  #unlockOpenBtn { width:100%; }
+  /* freemium: unlock + limit panels */
+  .unlockDesc { text-align:center; font-size:14px; line-height:1.7; margin:4px 0 12px; }
+  #unlockInput { width:100%; margin:2px 0 6px; border-radius:10px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; font-size:16px; padding:10px; }
+  #unlockInput::placeholder { color:rgba(255,255,255,.45); }
+  #unlockMsg { font-size:12px; color:#fbbf24; min-height:16px; margin-top:2px; text-align:center; }
+  /* reset (まっさら): the very bottom of the caption editor sheet */
+  .resetZone { margin-top:20px; border-top:1px solid rgba(255,255,255,.16); padding-top:14px; }
+  #resetBtn { width:100%; }
+  .resetHint { font-size:11px; opacity:.65; text-align:center; margin-top:6px; line-height:1.5; }
+  /* photo grid */
+  #gridWrap { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
+  .gitem { position:relative; aspect-ratio:3/4; border-radius:8px; overflow:hidden; cursor:pointer; background:#12222f; }
+  .gitem img { width:100%; height:100%; object-fit:cover; display:block; }
+  .gitem .badge { position:absolute; left:4px; bottom:4px; background:var(--acc); color:var(--accInk); font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; }
+  .gitem .del { position:absolute; top:4px; right:4px; width:26px; height:26px; border-radius:50%; border:none; background:rgba(0,0,0,.65); color:#fff; font-size:14px; cursor:pointer; line-height:1; z-index:1; padding:0; }
+  .gitem.addTile { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:26px; color:var(--accText); border:2px dashed var(--accSoft); background:rgba(255,255,255,.04); }
+  .gitem.addTile .addLbl { font-size:10px; font-weight:700; }
+  #bulkDeleteBtn.isEmpty { opacity:.45; }
+  /* confirm panels' images */
+  #dupImg { display:block; max-width:72%; max-height:42dvh; margin:2px auto 10px; border-radius:14px; object-fit:contain; box-shadow:0 6px 18px rgba(0,0,0,.45); background:#12222f; }
+  #charConfirmImg { display:block; max-width:72%; max-height:42dvh; margin:2px auto 10px; border-radius:14px; object-fit:contain; box-shadow:0 6px 18px rgba(0,0,0,.45); background:#12222f; }
+  /* character change panel (long-press the mascot) */
+  #charPanelImg { display:block; max-width:60%; max-height:30dvh; margin:2px auto 10px; object-fit:contain; filter:drop-shadow(0 6px 14px rgba(0,0,0,.35)); }
+  #charPanelNameInput { width:100%; margin-top:10px; border-radius:10px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; font-size:16px; padding:10px; }
+  #charPanelNameInput::placeholder { color:rgba(255,255,255,.45); }
+  #charNoneConfirm p { text-align:center; font-size:15px; line-height:1.6; margin:8px 0 2px; }
+  /* title rename panel (long-press the stage title) */
+  #titleInput { width:100%; margin:2px 0 12px; border-radius:10px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; font-size:16px; padding:10px; }
+  #titleInput::placeholder { color:rgba(255,255,255,.45); }
+  /* character cutout / original choice (after picking a character photo) */
+  .charChoiceRow { display:flex; gap:12px; margin:4px 0 12px; }
+  .charChoiceCard { flex:1; display:flex; flex-direction:column; align-items:center; gap:8px; padding:10px 8px; border-radius:14px; border:2px solid rgba(255,255,255,.25); background:rgba(255,255,255,.06); color:#fff; cursor:pointer; font:inherit; }
+  .charChoiceCard.selected { border-color:var(--acc); background:var(--accSoft); box-shadow:0 0 0 2px var(--acc); }
+  .charChoiceImgWrap { display:block; width:100%; height:170px; border-radius:10px; overflow:hidden; background:repeating-conic-gradient(#8f979e 0% 25%, #dfe4e8 0% 50%) 0 0/20px 20px; }
+  .charChoiceImgWrap img { display:block; width:100%; height:100%; object-fit:contain; }
+  .charChoiceLabel { font-size:15px; font-weight:700; letter-spacing:.06em; }
+  #charChoiceOkBtn:disabled { opacity:.4; }
+  #delImg { display:block; width:100%; max-height:58dvh; margin:2px auto 10px; border-radius:14px; object-fit:contain; box-shadow:0 6px 18px rgba(0,0,0,.45); background:#12222f; }
+  #delConfirmBtn, #bulkDelConfirmBtn, #resetYesBtn { background:#e11d48; border-color:#fb7185; color:#fff; }
+  #bulkDelCount { text-align:center; font-size:14px; margin-bottom:4px; }
+  #toast { position:fixed; left:50%; bottom:110px; transform:translateX(-50%) translateY(20px); background:rgba(13,22,34,.92); border:1px solid var(--acc); color:#fff; padding:10px 18px; border-radius:999px; font-size:14px; opacity:0; pointer-events:none; transition:all .3s ease; z-index:70; max-width:92vw; text-align:center; }
+  #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  /* "cutting out…" progress overlay (character photo processing) */
+  #cuttingOverlay { position:fixed; inset:0; z-index:90; display:none; align-items:center; justify-content:center; background:rgba(8,10,18,.55); }
+  #cuttingOverlay.show { display:flex; }
+  .cuttingBox { display:flex; flex-direction:column; align-items:center; gap:14px; background:rgba(13,22,34,.94); border:1px solid var(--acc); color:#fff; padding:22px 30px; border-radius:18px; font-size:16px; font-weight:700; letter-spacing:.05em; }
+  .cuttingSpinner { width:34px; height:34px; border-radius:50%; border:4px solid rgba(255,255,255,.25); border-top-color:var(--acc); animation:cuttingSpin .8s linear infinite; }
+  @keyframes cuttingSpin { to { transform:rotate(360deg); } }
+  /* ---------- first-run setup wizard ---------- */
+  #wizard { position:fixed; inset:0; z-index:50; background:linear-gradient(160deg,#1b1430 0%, #0d141d 70%); display:none; flex-direction:column; align-items:center; justify-content:center; padding:24px 20px calc(env(safe-area-inset-bottom, 0px) + 24px); overflow-y:auto; }
+  #wizard.open { display:flex; }
+  .wizStep { display:none; width:100%; max-width:420px; text-align:center; }
+  .wizStep.on { display:block; animation:sheetUp .3s ease; }
+  .wizStep h2 { font-size:22px; line-height:1.55; margin-bottom:18px; letter-spacing:.04em; }
+  .wizStep p { font-size:15px; line-height:1.8; opacity:.92; }
+  #stepCharPhoto .wizHint { font-size:22px; font-weight:700; line-height:1.55; letter-spacing:.04em; opacity:1; margin:0 0 18px; }
+  .wizNote { font-size:13.5px; line-height:1.7; opacity:.9; margin-top:14px; }
+  /* tutorial (the wizard's final guide step): biggest heading, then
+     small sections with bullet lines */
+  .guideMainTitle { font-size:27px !important; }
+  .guideBlock { margin:0 0 16px; text-align:left; }
+  .guideBlock h3 { font-size:17px; color:var(--accText); letter-spacing:.05em; margin-bottom:6px; }
+  .guideBlock p { font-size:14.5px; line-height:1.75; opacity:.95; }
+  .wizBtn { display:block; width:100%; margin:10px 0; padding:14px; border-radius:999px; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.08); color:#fff; font-size:17px; font-weight:700; cursor:pointer; }
+  .wizBtn.primary { background:var(--acc); border-color:var(--acc); color:var(--accInk); }
+  .wizBtn:disabled { opacity:.4; }
+  .wizBtn:active { transform:scale(.97); }
+  .wizBtn.ghost { background:none; border:none; text-decoration:underline; font-size:14px; opacity:.8; padding:8px; }
+  #charPreview { width:168px; height:168px; border-radius:18px; margin:0 auto 16px; background:rgba(255,255,255,.08); border:2px dashed rgba(255,255,255,.4); display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:34px; }
+  #charPreview img { width:100%; height:100%; object-fit:contain; display:none; }
+  .wizInput { width:100%; padding:13px; border-radius:12px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; font-size:17px; text-align:center; }
+  .wizInput::placeholder { color:rgba(255,255,255,.45); }
+  .wizSelects { display:flex; gap:10px; align-items:center; justify-content:center; margin:8px 0 4px; font-size:17px; }
+  .wizSelects select { background:rgba(255,255,255,.1); color:#fff; border:1px solid rgba(255,255,255,.3); border-radius:10px; font-size:19px; padding:10px 12px; }
+  .wizSelects select option { color:#000; }
+  .colorChips { display:grid; grid-template-columns:repeat(5, 1fr); gap:12px 6px; margin:16px 0 6px; }
+  .chipWrap { display:flex; flex-direction:column; align-items:center; gap:5px; font-size:11px; background:none; border:none; color:#fff; cursor:pointer; padding:0; }
+  .chip { width:44px; height:44px; border-radius:50%; border:3px solid rgba(255,255,255,.4); box-shadow:0 3px 8px rgba(0,0,0,.3); }
+  .chipWrap:active .chip { transform:scale(.92); }
+  .customColorRow { display:flex; align-items:center; justify-content:center; gap:10px; margin-top:14px; font-size:15px; font-weight:700; }
+  .customColorRow input[type="color"] { width:52px; height:38px; border:none; border-radius:10px; background:none; cursor:pointer; padding:0; }
+  #wizAddBtn { font-size:19px; padding:20px; }
+  #wizPhotoCount { font-size:15px; margin-top:8px; min-height:22px; font-weight:700; color:var(--accText); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <img class="slide on" id="slideA" alt="">
+  <img class="slide" id="slideB" alt="">
+  <div id="vignette"></div>
+  <div id="appTitle">推しギャラリー</div>
+  <div id="titleHit"></div>
+  <div id="captionBand"><div id="captionText"></div></div>
+  <div id="anniOverlay"><div id="anniText"></div></div>
+  <button id="anniBtn" type="button" aria-label="anniversary replay">✨</button>
+  <button id="gridBtn" type="button">▦ 一覧</button>
+  <button id="prevBtn" class="navBtn" type="button" aria-label="prev">‹</button>
+  <button id="nextBtn" class="navBtn" type="button" aria-label="next">›</button>
+  <div id="emptyState">
+    <div class="emptyEmoji">🖼️</div>
+    <h2 data-i18n="emptyTitle">まだ写真がないよ</h2>
+    <button id="emptyAddBtn" type="button" data-i18n="addPhotos">写真を追加</button>
+    <button id="emptySettingsBtn" type="button" data-i18n="settings">設定</button>
+  </div>
+  <div id="mascot">
+    <div id="bubble"></div>
+    <img id="mascotImg" alt="" draggable="false">
+  </div>
+</div>
+
+<!-- first-run setup wizard -->
+<div id="wizard">
+  <div class="wizStep" id="stepLang">
+    <h2>どの言語で使う?</h2>
+    <button class="wizBtn langBtn" type="button" data-lang="ja">日本語</button>
+    <button class="wizBtn langBtn" type="button" data-lang="en">English</button>
+    <button class="wizBtn langBtn" type="button" data-lang="ko">한국어</button>
+    <button class="wizBtn langBtn" type="button" data-lang="zh">中文</button>
+  </div>
+  <div class="wizStep" id="stepChar">
+    <h2 data-i18n="wizCharQ">キャラクターを入れる?</h2>
+    <button class="wizBtn primary" id="charYes" type="button" data-i18n="yes">はい</button>
+    <button class="wizBtn" id="charNo" type="button" data-i18n="no">いいえ</button>
+  </div>
+  <div class="wizStep" id="stepCharPhoto">
+    <h2 data-i18n="wizCharPhoto">キャラクターの写真を送ってね</h2>
+    <p class="wizHint" data-i18n="charPhotoHint">背景が何もない写真だと、きれいに切り取れるよ</p>
+    <div id="charPreview"><span id="charPreviewEmoji">🐾</span><img id="charPreviewImg" alt=""></div>
+    <button class="wizBtn" id="charPhotoBtn" type="button" data-i18n="choosePhoto">写真を選ぶ</button>
+    <input id="charInput" type="file" accept="image/*" style="display:none">
+    <button class="wizBtn primary" id="charPhotoNext" type="button" data-i18n="next" disabled>次へ</button>
+  </div>
+  <div class="wizStep" id="stepCharName">
+    <h2 data-i18n="wizCharName">キャラクターに呼んでほしい名前を入れてね</h2>
+    <input class="wizInput" id="charNameInput" type="text" maxlength="20">
+    <button class="wizBtn primary" id="charNameOk" type="button" data-i18n="decide">決定</button>
+    <button class="wizBtn ghost" id="charNameSkip" type="button" data-i18n="skip">スキップ</button>
+  </div>
+  <div class="wizStep" id="stepColor">
+    <h2 data-i18n="wizColorQ">推しカラーは何ですか?</h2>
+    <div class="colorChips" id="colorChips"></div>
+    <div class="customColorRow">
+      <span data-i18n="customColor">好きな色を選ぶ</span>
+      <input type="color" id="customColor" value="#8b5cf6">
+    </div>
+    <button class="wizBtn ghost" id="colorNone" type="button" data-i18n="noneSkip">なし（あとでもOK）</button>
+  </div>
+  <div class="wizStep" id="stepBirthday">
+    <h2 data-i18n="wizBirthdayQ">誕生日はいつですか?</h2>
+    <div class="wizSelects">
+      <select id="bMonth"></select><span data-i18n="month">月</span>
+      <select id="bDay"></select><span data-i18n="day">日</span>
+    </div>
+    <button class="wizBtn primary" id="bOk" type="button" data-i18n="decide">決定</button>
+    <button class="wizBtn ghost" id="bSkip" type="button" data-i18n="skip">スキップ</button>
+  </div>
+  <div class="wizStep" id="stepPhotos">
+    <h2 data-i18n="wizPhotoTitle">ここから写真を追加してね</h2>
+    <button class="wizBtn primary" id="wizAddBtn" type="button" data-i18n="addPhotos">写真を追加</button>
+    <input id="wizPhotoInput" type="file" accept="image/*" multiple style="display:none">
+    <div id="wizPhotoCount"></div>
+    <button class="wizBtn" id="wizPhotoNext" type="button" data-i18n="next">次へ</button>
+  </div>
+  <div class="wizStep" id="stepGuide">
+    <h2 class="guideMainTitle" data-i18n="tutTitle">簡単なチュートリアル</h2>
+    <div class="guideBlock">
+      <h3 data-i18n="tutSec1">1. ギャラリー名</h3>
+      <p data-i18n="tutS1a">・左上のギャラリーを長押しすると変更できるよ</p>
+      <p data-i18n="tutS1b">・なしにも設定できるよ</p>
+    </div>
+    <div class="guideBlock">
+      <h3 data-i18n="tutSec2">2. 写真追加と文字入力と記念日</h3>
+      <p data-i18n="tutS2a">・右上から追加、または写真を長押しすると追加で写真が入れれるようになるよ。</p>
+      <p data-i18n="tutS2b">・入れたい文字を入れれるようになるよ。</p>
+      <p data-i18n="tutS2c">・記念日もその中に書き込めるようになっているよ</p>
+    </div>
+    <div class="guideBlock">
+      <h3 data-i18n="tutSec3">キャラクター変更</h3>
+      <p data-i18n="tutS3a">・キャラクターを長押しするとキャラクターが変更できるよ</p>
+      <p data-i18n="tutS3b">・キャラクターをなしにすることもできるよ</p>
+    </div>
+    <button class="wizBtn primary" id="wizStart" type="button" data-i18n="start">はじめる</button>
+  </div>
+</div>
+
+<!-- caption editor (bottom sheet) -->
+<div class="modal" id="editor">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <div id="sheetHead">
+    <div class="sheetHandle"><div class="handleBar"></div></div>
+    <h2 data-i18n="editorTitle">文字を入れる</h2>
+  </div>
+  <textarea id="capInput" class="photoOnly" maxlength="60"></textarea>
+  <div class="fontGrid photoOnly" id="fontGrid">
+    <button class="fontOpt f-mincho" data-font="f-mincho" type="button"><span class="fontSample">おかえり</span><small data-i18n="fontMincho">明朝</small></button>
+    <button class="fontOpt f-hand" data-font="f-hand" type="button"><span class="fontSample">おかえり</span><small data-i18n="fontHand">手書き</small></button>
+    <button class="fontOpt f-round" data-font="f-round" type="button"><span class="fontSample">おかえり</span><small data-i18n="fontRound">まる文字</small></button>
+    <button class="fontOpt f-brush" data-font="f-brush" type="button"><span class="fontSample">おかえり</span><small data-i18n="fontBrush">筆文字</small></button>
+  </div>
+  <div class="rowBtns photoOnly">
+    <button class="abtn" id="trBtn" type="button" data-i18n="translate">翻訳</button>
+  </div>
+  <div id="trPicker">
+    <button class="trLang" type="button" data-tlang="ja">日本語</button>
+    <button class="trLang" type="button" data-tlang="en">English</button>
+    <button class="trLang" type="button" data-tlang="ko">한국어</button>
+    <button class="trLang" type="button" data-tlang="zh">中文</button>
+  </div>
+  <div id="trNote" class="photoOnly"></div>
+  <div class="rowBtns">
+    <button class="abtn" id="editCancelBtn" type="button" data-i18n="back">もどる</button>
+    <button class="abtn primary photoOnly" id="capSaveBtn" type="button" data-i18n="save">保存する</button>
+  </div>
+  <div class="rowBtns photoBtns photoOnly">
+    <button class="abtn" id="addPhotoBtn" type="button" data-i18n="addPhotos">写真を追加</button>
+    <button class="abtn danger" id="deletePhotoBtn" type="button" data-i18n="deleteThis">この写真を消す</button>
+  </div>
+  <input id="photoInput" type="file" accept="image/*" multiple style="display:none">
+  <div id="photoMsg" class="photoOnly"></div>
+  <button id="anniOpenBtn" type="button" data-i18n="anniOpen">記念日</button>
+  <div id="anniPanel">
+    <button class="abtn" id="bdayOpenBtn" type="button" data-i18n="bdayChange">誕生日を変更する</button>
+    <h3 data-i18n="anniTitle">記念日のメッセージ</h3>
+    <div class="anniFormRow">
+      <select id="anniMonth"></select><span data-i18n="month">月</span>
+      <select id="anniDay"></select><span data-i18n="day">日</span>
+    </div>
+    <input id="anniMsg" type="text" maxlength="60">
+    <button class="abtn primary" id="anniAddBtn" type="button" data-i18n="anniSave">記念日を保存する</button>
+    <div id="anniEditForm">
+      <h4 id="anniEditTitle">編集</h4>
+      <div class="anniFormRow">
+        <select id="anniEditMonth"></select><span data-i18n="month">月</span>
+        <select id="anniEditDay"></select><span data-i18n="day">日</span>
+      </div>
+      <input id="anniEditMsg" type="text" maxlength="60">
+      <div class="rowBtns">
+        <button class="abtn" id="anniEditCancelBtn" type="button" data-i18n="cancelBtn">やめる</button>
+        <button class="abtn primary" id="anniEditSaveBtn" type="button" data-i18n="save">保存する</button>
+      </div>
+    </div>
+    <div id="anniList"></div>
+  </div>
+  <!-- character recovery: shown only while no character exists -->
+  <div id="charAddZone" style="display:none">
+    <button class="abtn" id="charAddBtn" type="button" data-i18n="charAdd">キャラクターを追加する</button>
+    <input id="charAddInput" type="file" accept="image/*" style="display:none">
+  </div>
+  <!-- freemium: unlock entry (hidden once unlocked) -->
+  <div id="unlockZone">
+    <button class="abtn" id="unlockOpenBtn" type="button" data-i18n="unlockBtn">全部使えるようにする</button>
+  </div>
+  <!-- まっさら (reset): always the very bottom of the editor sheet -->
+  <div class="resetZone">
+    <button class="abtn danger" id="resetBtn" type="button" data-i18n="resetBtn">まっさら</button>
+    <div class="resetHint" data-i18n="resetHint">ぜんぶ消して、1番初めからやり直す</div>
+  </div>
+</div>
+
+<!-- photo grid -->
+<div class="modal" id="gridModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <div id="gridHead">
+    <div class="sheetHandle"><div class="handleBar"></div></div>
+    <h2 data-i18n="gridTitle">写真一覧</h2>
+  </div>
+  <div id="gridWrap"></div>
+  <div class="rowBtns">
+    <button class="abtn danger" id="bulkDeleteBtn" type="button" data-i18n="bulkBtn">追加した写真を全部消す</button>
+  </div>
+  <div class="rowBtns">
+    <button class="abtn primary" id="gridCloseBtn" type="button" data-i18n="back">もどる</button>
+  </div>
+</div>
+
+<!-- duplicate-confirm panel -->
+<div class="modal confirmModal" id="dupModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 data-i18n="dupTitle">これ一緒だけど載せる?</h2>
+  <img id="dupImg" alt="">
+  <div class="rowBtns">
+    <button class="abtn" id="dupNoBtn" type="button" data-i18n="cancelBtn">やめる</button>
+    <button class="abtn primary" id="dupYesBtn" type="button" data-i18n="dupYes">載せる</button>
+  </div>
+</div>
+
+<!-- delete-confirm panel -->
+<div class="modal confirmModal" id="delModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 data-i18n="delTitle">消しますか?</h2>
+  <img id="delImg" alt="">
+  <div class="rowBtns">
+    <button class="abtn" id="delCancelBtn" type="button" data-i18n="cancelBtn">やめる</button>
+    <button class="abtn" id="delConfirmBtn" type="button" data-i18n="delYes">消す</button>
+  </div>
+</div>
+
+<!-- bulk-delete confirm panel -->
+<div class="modal confirmModal" id="bulkDelModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 data-i18n="bulkTitle">追加した写真を全部消しますか?</h2>
+  <p id="bulkDelCount"></p>
+  <div class="rowBtns">
+    <button class="abtn" id="bulkDelCancelBtn" type="button" data-i18n="cancelBtn">やめる</button>
+    <button class="abtn" id="bulkDelConfirmBtn" type="button" data-i18n="bulkYes">全部消す</button>
+  </div>
+</div>
+
+<!-- reset (まっさら) double-confirm panel -->
+<div class="modal confirmModal" id="resetModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 id="resetTitle">1番初めの状態に戻りますがいいですか?</h2>
+  <div class="rowBtns">
+    <button class="abtn" id="resetNoBtn" type="button" data-i18n="noBtn">いいえ</button>
+    <button class="abtn" id="resetYesBtn" type="button" data-i18n="yesBtn">はい</button>
+  </div>
+</div>
+
+<!-- character change panel (opened by long-pressing the mascot) -->
+<div class="modal confirmModal" id="charModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 data-i18n="charPanelTitle">キャラクターの変更</h2>
+  <img id="charPanelImg" alt="">
+  <div class="rowBtns">
+    <button class="abtn primary" id="charPhotoChangeBtn" type="button" data-i18n="charPhotoChange">写真を変更する</button>
+  </div>
+  <input id="charPanelNameInput" type="text" maxlength="20">
+  <div class="rowBtns">
+    <button class="abtn" id="charNameSaveBtn" type="button" data-i18n="charNameSave">名前を変更する</button>
+  </div>
+  <div class="rowBtns">
+    <button class="abtn danger" id="charNoneBtn" type="button" data-i18n="charNone">キャラクターをなしにする</button>
+  </div>
+  <div id="charNoneConfirm" style="display:none">
+    <p data-i18n="charNoneQ">キャラクターをなしにしますか?</p>
+    <div class="rowBtns">
+      <button class="abtn" id="charNoneNoBtn" type="button" data-i18n="noBtn">いいえ</button>
+      <button class="abtn danger" id="charNoneYesBtn" type="button" data-i18n="yesBtn">はい</button>
+    </div>
+  </div>
+  <div class="rowBtns">
+    <button class="abtn" id="charPanelCloseBtn" type="button" data-i18n="cancelBtn">やめる</button>
+  </div>
+  <input id="charPanelInput" type="file" accept="image/*" style="display:none">
+</div>
+
+<!-- title rename panel (opened by long-pressing the stage title) -->
+<div class="modal confirmModal" id="titleModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 data-i18n="titlePanelTitle">タイトルの変更</h2>
+  <input id="titleInput" type="text" maxlength="30">
+  <div class="rowBtns">
+    <button class="abtn" id="titleCancelBtn" type="button" data-i18n="cancelBtn">やめる</button>
+    <button class="abtn primary" id="titleSaveBtn" type="button" data-i18n="titleSave">保存</button>
+  </div>
+  <div class="rowBtns">
+    <button class="abtn danger" id="titleNoneBtn" type="button" data-i18n="titleNone">名前をなしにする</button>
+  </div>
+</div>
+
+<!-- birthday settings panel (opened from the editor's anniversary section) -->
+<div class="modal confirmModal" id="birthdayModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 data-i18n="bdayPanelTitle">誕生日の設定</h2>
+  <div class="anniFormRow">
+    <select id="bdayMonth"></select><span data-i18n="month">月</span>
+    <select id="bdayDay"></select><span data-i18n="day">日</span>
+  </div>
+  <input id="bdayMsg" type="text" maxlength="60">
+  <div class="rowBtns">
+    <button class="abtn" id="bdayCancelBtn" type="button" data-i18n="cancelBtn">やめる</button>
+    <button class="abtn primary" id="bdaySaveBtn" type="button" data-i18n="save">保存する</button>
+  </div>
+  <div class="rowBtns">
+    <button class="abtn danger" id="bdayNoneBtn" type="button" data-i18n="bdayNone">誕生日をなしにする</button>
+  </div>
+</div>
+
+<!-- freemium: unlock panel (enter the 合言葉 to remove the free limits) -->
+<div class="modal confirmModal" id="unlockModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 data-i18n="unlockTitle">全部使える版</h2>
+  <p class="unlockDesc" data-i18n="unlockDesc">無料版は写真5枚・記念日3つまでだよ。全部使える版（500円）の合言葉を入れると、写真は100枚まで、記念日も無制限になるよ</p>
+  <input id="unlockInput" type="text" maxlength="30">
+  <div id="unlockMsg"></div>
+  <div class="rowBtns">
+    <button class="abtn" id="unlockCancelBtn" type="button" data-i18n="cancelBtn">やめる</button>
+    <button class="abtn primary" id="unlockOkBtn" type="button" data-i18n="unlockDo">解除する</button>
+  </div>
+</div>
+
+<!-- freemium: free-limit notice (photos / anniversaries) -->
+<div class="modal confirmModal" id="limitModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 id="limitTitle"></h2>
+  <p class="unlockDesc" id="limitMsg"></p>
+  <div class="rowBtns">
+    <button class="abtn" id="limitCloseBtn" type="button" data-i18n="cancelBtn">やめる</button>
+    <button class="abtn primary" id="limitUnlockBtn" type="button" data-i18n="unlockBtn">全部使えるようにする</button>
+  </div>
+</div>
+
+<!-- character photo confirmation: shown right after a photo is picked,
+     BEFORE any cut-out processing starts -->
+<div class="modal confirmModal" id="charConfirmModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 data-i18n="charConfirmQ">これでいい?</h2>
+  <img id="charConfirmImg" alt="">
+  <div class="rowBtns">
+    <button class="abtn" id="charConfirmCancelBtn" type="button" data-i18n="charConfirmCancel">キャンセル</button>
+    <button class="abtn primary" id="charConfirmOkBtn" type="button" data-i18n="charConfirmOk">OK</button>
+  </div>
+</div>
+
+<!-- character version choice: cut-out (transparent) or original as-is -->
+<div class="modal confirmModal" id="charChoiceModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2 data-i18n="charChoiceTitle">どっちがいい?</h2>
+  <div class="charChoiceRow">
+    <button class="charChoiceCard" id="charChoiceCutoutCard" type="button">
+      <span class="charChoiceImgWrap"><img id="charChoiceCutoutImg" alt=""></span>
+      <span class="charChoiceLabel" data-i18n="charChoiceCutout">透過した方</span>
+    </button>
+    <button class="charChoiceCard" id="charChoiceOrigCard" type="button">
+      <span class="charChoiceImgWrap"><img id="charChoiceOrigImg" alt=""></span>
+      <span class="charChoiceLabel" data-i18n="charChoiceOriginal">そのまま</span>
+    </button>
+  </div>
+  <div class="rowBtns">
+    <button class="abtn" id="charChoiceCancelBtn" type="button" data-i18n="cancelBtn">やめる</button>
+    <button class="abtn primary" id="charChoiceOkBtn" type="button" data-i18n="charChoiceConfirm" disabled>これにする</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- progress overlay while the character cut-out is being computed -->
+<div id="cuttingOverlay"><div class="cuttingBox"><div class="cuttingSpinner"></div><div data-i18n="cuttingText">切り取り中…</div></div></div>
+
+<script>
+"use strict";
+/* ================= storage ================= */
+const LS_SETUP = "mygallery_setup";
+const LS_CHAR  = "mygallery_char";
+const LS_PHOTOS = "mygallery_photos";
+const LS_CAP = "mygallery_captions";
+const LS_ANNI = "mygallery_anniversaries";
+const LS_TITLE = "mygallery_title";
+const LS_PREFIX = "mygallery_";
+const MAX_PHOTOS = 100;
+const DEFAULT_ACCENT = "#8b5cf6";
+
+/* ================= freemium (sale build) =================
+   Free version limits: FREE_PHOTOS photos and FREE_ANNI anniversaries
+   in total (the setup birthday counts as one anniversary). Entering
+   the unlock code removes both limits (photos back to MAX_PHOTOS,
+   anniversaries unlimited). The unlock is a purchase state, not
+   content: it lives in its own localStorage key and survives
+   まっさら (full reset). */
+const UNLOCK_MODE = "code";   // "code" = web build (enter the 合言葉) / "iap" = app build (in-app purchase, NO code entry)
+const UNLOCK_CODE = "oshi500";   // <-- the unlock code (合言葉) buyers receive (web build only)
+const LS_UNLOCKED = "mygallery_unlocked";
+const FREE_PHOTOS = 5;
+const FREE_ANNI = 3;
+let unlocked = false;
+try { unlocked = localStorage.getItem(LS_UNLOCKED) === "1"; } catch (e) { unlocked = false; }
+function photoLimit() { return unlocked ? MAX_PHOTOS : FREE_PHOTOS; }
+function anniCount() { return ((setup && setup.birthday) ? 1 : 0) + userAnni.length; }
+function anniLimitHit() { return !unlocked && anniCount() >= FREE_ANNI; }
+
+/* ================= i18n ================= */
+const T = {
+ja: {
+  wizCharQ:"キャラクターを入れる?", yes:"はい", no:"いいえ",
+  wizCharPhoto:"キャラクターの写真を送ってね", charPhotoHint:"背景が何もない写真だと、きれいに切り取れるよ", choosePhoto:"写真を選ぶ", next:"次へ",
+  wizCharName:"キャラクターに呼んでほしい名前を入れてね", namePlaceholder:"名前（ニックネームでもOK）", decide:"決定", skip:"スキップ",
+  wizColorQ:"推しカラーは何ですか?", customColor:"好きな色を選ぶ", noneSkip:"なし",
+  wizBirthdayQ:"誕生日はいつですか?", month:"月", day:"日",
+  wizPhotoTitle:"ここから写真を追加してね", addPhotos:"写真を追加",
+  tutTitle:"簡単なチュートリアル",
+  tutSec1:"1. ギャラリー名",
+  tutS1a:"・左上のギャラリーを長押しすると変更できるよ",
+  tutS1b:"・なしにも設定できるよ",
+  tutSec2:"2. 写真追加と文字入力と記念日",
+  tutS2a:"・右上から追加、または写真を長押しすると追加で写真が入れれるようになるよ。",
+  tutS2b:"・入れたい文字を入れれるようになるよ。",
+  tutS2c:"・記念日もその中に書き込めるようになっているよ",
+  tutSec3:"キャラクター変更",
+  tutS3a:"・キャラクターを長押しするとキャラクターが変更できるよ",
+  tutS3b:"・キャラクターをなしにすることもできるよ",
+  start:"はじめる",
+  emptyTitle:"まだ写真がないよ", settings:"設定",
+  editorTitle:"文字を入れる", capPlaceholder:"この写真に入れたい文字を書いてね",
+  fontMincho:"明朝", fontHand:"手書き", fontRound:"まる文字", fontBrush:"筆文字", fontSample:"おかえり",
+  translate:"翻訳", translating:"翻訳中…", translateFail:"翻訳できなかったから、そのままにしておいたよ", translateSame:"同じ言語だよ",
+  back:"もどる", save:"保存する", savedToast:"保存したよ",
+  deleteThis:"この写真を消す", lastOne:"最後の1枚は消せないよ",
+  anniOpen:"記念日", anniTitle:"記念日のメッセージ", anniPlaceholder:"その日に見せたい言葉を入れてね",
+  anniSave:"記念日を保存する", anniSaved:"記念日を保存したよ", anniChanged:"記念日を変更したよ",
+  anniEdit:"編集", anniDelete:"削除", anniBirthdayTag:"誕生日", anniAddedTag:"追加",
+  anniSetBirthday:"誕生日を設定", anniUnset:"設定なし", anniNeedMsg:"言葉を入れてね",
+  anniEditBirthday:"誕生日を編集", anniEditUser:"記念日を編集", anniBdayMsgPh:"空っぽだと自動の言葉になるよ",
+  gridBtnText:"一覧", gridTitle:"写真一覧", captionedBadge:"文字入り",
+  delTitle:"消しますか?", delYes:"消す", cancelBtn:"やめる", deletedToast:"写真を消したよ", deleteFail:"消せなかったよ",
+  dupTitle:"これ一緒だけど載せる?", dupYes:"載せる",
+  addedToast:"写真を追加したよ", addFailOne:"その写真は追加できなかったよ", quotaToast:"いっぱいで追加できなかったよ",
+  bulkBtn:"追加した写真を全部消す", bulkTitle:"追加した写真を全部消しますか?", bulkYes:"全部消す",
+  bulkDone:"追加した写真を全部消したよ", noAdded:"追加した写真はないよ",
+  resetBtn:"まっさら", resetHint:"ぜんぶ消して、1番初めからやり直す",
+  resetQ1:"1番初めの状態に戻りますがいいですか?", resetQ2:"ほんとにいいですか?", yesBtn:"はい", noBtn:"いいえ",
+  charPanelTitle:"キャラクターの変更", charPhotoChange:"写真を変更する", charNameSave:"名前を変更する",
+  charChangedToast:"キャラクターを変更したよ", charNameChangedToast:"名前を変更したよ",
+  charNone:"キャラクターをなしにする", charNoneQ:"キャラクターをなしにしますか?", charNoneToast:"キャラクターをなしにしたよ",
+  charAdd:"キャラクターを追加する", charAddedToast:"キャラクターを追加したよ",
+  charConfirmQ:"これでいい?", charConfirmOk:"OK", charConfirmCancel:"キャンセル",
+  charChoiceTitle:"どっちがいい?", charChoiceCutout:"透過した方", charChoiceOriginal:"そのまま", charChoiceConfirm:"これにする", cuttingText:"切り取り中…",
+  titlePanelTitle:"タイトルの変更", titleSave:"保存", titleChangedToast:"タイトルを変更したよ",
+  titleNone:"名前をなしにする", titleNoneToast:"名前をなしにしたよ",
+  bdayChange:"誕生日を変更する", bdayPanelTitle:"誕生日の設定", bdayNone:"誕生日をなしにする", bdayNoneToast:"誕生日をなしにしたよ",
+  unlockBtn:"全部使えるようにする", unlockTitle:"全部使える版",
+  unlockDesc:"無料版は写真5枚・記念日3つまでだよ。全部使える版（500円）の合言葉を入れると、写真は100枚まで、記念日も無制限になるよ",
+  unlockPlaceholder:"合言葉を入れてね", unlockDo:"解除する",
+  unlockDescIap:"無料版は写真5枚・記念日3つまでだよ。全部使える版は、アプリの中での購入（500円）で使えるようになるよ",
+  unlockDone:"全部使えるようになったよ", unlockWrong:"合言葉がちがうみたい",
+  limitPhotoTitle:"写真は5枚までだよ",
+  limitPhotoMsg:"無料版では写真は5枚までだよ。全部使えるようにすると、写真が100枚まで入れられるよ",
+  limitAnniTitle:"記念日は3つまでだよ",
+  limitAnniMsg:"無料版では記念日は3つまでだよ。全部使えるようにすると、記念日も無制限に入れられるよ"
+},
+en: {
+  wizCharQ:"Add a character?", yes:"Yes", no:"No",
+  wizCharPhoto:"Send a photo of your character", charPhotoHint:"A photo with a plain, empty background gives the cleanest cutout.", choosePhoto:"Choose a photo", next:"Next",
+  wizCharName:"What should the character call you?", namePlaceholder:"Your name or nickname", decide:"OK", skip:"Skip",
+  wizColorQ:"What's your bias's color?", customColor:"Pick any color", noneSkip:"None",
+  wizBirthdayQ:"When is your birthday?", month:"Month", day:"Day",
+  wizPhotoTitle:"Add your photos here", addPhotos:"Add photos",
+  tutTitle:"Quick tutorial",
+  tutSec1:"1. Gallery name",
+  tutS1a:"・Press and hold the gallery name at the top left to change it",
+  tutS1b:"・You can also set it to none",
+  tutSec2:"2. Adding photos, text & anniversaries",
+  tutS2a:"・Add from the top right, or press and hold a photo to add more photos.",
+  tutS2b:"・You can put any text you like on a photo.",
+  tutS2c:"・Anniversaries can be written in there too",
+  tutSec3:"Changing the character",
+  tutS3a:"・Press and hold the character to change it",
+  tutS3b:"・You can also set the character to none",
+  start:"Start",
+  emptyTitle:"No photos yet", settings:"Settings",
+  editorTitle:"Add text", capPlaceholder:"Write text for this photo",
+  fontMincho:"Serif", fontHand:"Hand", fontRound:"Round", fontBrush:"Brush", fontSample:"Hello",
+  translate:"Translate", translating:"Translating…", translateFail:"Couldn't translate, so I left it as is", translateSame:"That's the same language",
+  back:"Back", save:"Save", savedToast:"Saved",
+  deleteThis:"Delete this photo", lastOne:"You can't delete the last photo",
+  anniOpen:"Anniversaries", anniTitle:"Anniversary messages", anniPlaceholder:"A message to show that day",
+  anniSave:"Save anniversary", anniSaved:"Anniversary saved", anniChanged:"Anniversary updated",
+  anniEdit:"Edit", anniDelete:"Delete", anniBirthdayTag:"Birthday", anniAddedTag:"Added",
+  anniSetBirthday:"Set birthday", anniUnset:"Not set", anniNeedMsg:"Please enter a message",
+  anniEditBirthday:"Edit birthday", anniEditUser:"Edit anniversary", anniBdayMsgPh:"Leave empty for the automatic message",
+  gridBtnText:"Photos", gridTitle:"All photos", captionedBadge:"Text",
+  delTitle:"Delete this photo?", delYes:"Delete", cancelBtn:"Cancel", deletedToast:"Photo deleted", deleteFail:"Couldn't delete",
+  dupTitle:"This looks the same. Add it anyway?", dupYes:"Add it",
+  addedToast:"Photo added", addFailOne:"That photo couldn't be added", quotaToast:"Storage is full, couldn't add",
+  bulkBtn:"Delete all added photos", bulkTitle:"Delete all added photos?", bulkYes:"Delete all",
+  bulkDone:"All added photos deleted", noAdded:"No added photos",
+  resetBtn:"Start over", resetHint:"Erase everything and start from the very beginning",
+  resetQ1:"This will go back to the very beginning. Is that OK?", resetQ2:"Are you really sure?", yesBtn:"Yes", noBtn:"No",
+  charPanelTitle:"Change character", charPhotoChange:"Change photo", charNameSave:"Save name",
+  charChangedToast:"Character changed", charNameChangedToast:"Name changed",
+  charNone:"Remove the character", charNoneQ:"Remove the character?", charNoneToast:"Character removed",
+  charAdd:"Add a character", charAddedToast:"Character added",
+  charConfirmQ:"Is this the one?", charConfirmOk:"OK", charConfirmCancel:"Cancel",
+  charChoiceTitle:"Which one do you like?", charChoiceCutout:"Cut out", charChoiceOriginal:"Original", charChoiceConfirm:"Use this one", cuttingText:"Cutting out…",
+  titlePanelTitle:"Change title", titleSave:"Save", titleChangedToast:"Title changed",
+  titleNone:"Remove the name", titleNoneToast:"Name removed",
+  bdayChange:"Change birthday", bdayPanelTitle:"Birthday settings", bdayNone:"Remove birthday", bdayNoneToast:"Birthday removed",
+  unlockBtn:"Unlock everything", unlockTitle:"Full version",
+  unlockDesc:"The free version allows up to 5 photos and 3 anniversaries. Enter the code from the full version (¥500) to unlock up to 100 photos and unlimited anniversaries",
+  unlockPlaceholder:"Enter the code", unlockDo:"Unlock",
+  unlockDescIap:"The free version allows up to 5 photos and 3 anniversaries. The full version will be available as an in-app purchase (¥500) inside the app",
+  unlockDone:"Everything is unlocked now", unlockWrong:"That code doesn't look right",
+  limitPhotoTitle:"Up to 5 photos in the free version",
+  limitPhotoMsg:"The free version allows up to 5 photos. Unlock the full version to add up to 100 photos",
+  limitAnniTitle:"Up to 3 anniversaries in the free version",
+  limitAnniMsg:"The free version allows up to 3 anniversaries. Unlock the full version for unlimited anniversaries"
+},
+ko: {
+  wizCharQ:"캐릭터를 넣을래?", yes:"네", no:"아니요",
+  wizCharPhoto:"캐릭터 사진을 보내줘", charPhotoHint:"배경이 비어 있는 사진이면 깔끔하게 잘라낼 수 있어요", choosePhoto:"사진 선택", next:"다음",
+  wizCharName:"캐릭터가 불러줄 이름을 넣어줘", namePlaceholder:"이름 (닉네임도 OK)", decide:"확인", skip:"건너뛰기",
+  wizColorQ:"최애 컬러가 뭐야?", customColor:"좋아하는 색 고르기", noneSkip:"없음",
+  wizBirthdayQ:"생일이 언제야?", month:"월", day:"일",
+  wizPhotoTitle:"여기서 사진을 추가해줘", addPhotos:"사진 추가",
+  tutTitle:"간단한 튜토리얼",
+  tutSec1:"1. 갤러리 이름",
+  tutS1a:"・왼쪽 위의 갤러리를 길게 누르면 변경할 수 있어",
+  tutS1b:"・없음으로도 설정할 수 있어",
+  tutSec2:"2. 사진 추가와 글자 입력과 기념일",
+  tutS2a:"・오른쪽 위에서 추가하거나, 사진을 길게 누르면 추가로 사진을 넣을 수 있어.",
+  tutS2b:"・넣고 싶은 글자를 넣을 수 있어.",
+  tutS2c:"・기념일도 그 안에 적을 수 있게 되어 있어",
+  tutSec3:"캐릭터 변경",
+  tutS3a:"・캐릭터를 길게 누르면 캐릭터를 변경할 수 있어",
+  tutS3b:"・캐릭터를 없음으로 할 수도 있어",
+  start:"시작하기",
+  emptyTitle:"아직 사진이 없어", settings:"설정",
+  editorTitle:"글자 넣기", capPlaceholder:"이 사진에 넣을 글자를 써줘",
+  fontMincho:"명조", fontHand:"손글씨", fontRound:"둥근글씨", fontBrush:"붓글씨", fontSample:"안녕",
+  translate:"번역", translating:"번역 중…", translateFail:"번역이 안 돼서 그대로 뒀어", translateSame:"같은 언어야",
+  back:"돌아가기", save:"저장", savedToast:"저장했어",
+  deleteThis:"이 사진 지우기", lastOne:"마지막 한 장은 지울 수 없어",
+  anniOpen:"기념일", anniTitle:"기념일 메시지", anniPlaceholder:"그날 보여줄 말을 넣어줘",
+  anniSave:"기념일 저장", anniSaved:"기념일을 저장했어", anniChanged:"기념일을 바꿨어",
+  anniEdit:"편집", anniDelete:"삭제", anniBirthdayTag:"생일", anniAddedTag:"추가",
+  anniSetBirthday:"생일 설정", anniUnset:"설정 없음", anniNeedMsg:"말을 넣어줘",
+  anniEditBirthday:"생일 편집", anniEditUser:"기념일 편집", anniBdayMsgPh:"비워두면 자동 메시지가 나와",
+  gridBtnText:"목록", gridTitle:"사진 목록", captionedBadge:"글자",
+  delTitle:"지울까요?", delYes:"지우기", cancelBtn:"취소", deletedToast:"사진을 지웠어", deleteFail:"지우지 못했어",
+  dupTitle:"이거 똑같은데 올릴래?", dupYes:"올리기",
+  addedToast:"사진을 추가했어", addFailOne:"그 사진은 추가하지 못했어", quotaToast:"용량이 가득 차서 추가하지 못했어",
+  bulkBtn:"추가한 사진 전부 지우기", bulkTitle:"추가한 사진을 전부 지울까요?", bulkYes:"전부 지우기",
+  bulkDone:"추가한 사진을 전부 지웠어", noAdded:"추가한 사진이 없어",
+  resetBtn:"처음부터", resetHint:"전부 지우고 맨 처음부터 다시 시작",
+  resetQ1:"맨 처음 상태로 돌아갑니다. 괜찮을까요?", resetQ2:"정말 괜찮아요?", yesBtn:"네", noBtn:"아니요",
+  charPanelTitle:"캐릭터 변경", charPhotoChange:"사진 변경하기", charNameSave:"이름 변경하기",
+  charChangedToast:"캐릭터를 바꿨어", charNameChangedToast:"이름을 바꿨어",
+  charNone:"캐릭터를 없음으로 하기", charNoneQ:"캐릭터를 없음으로 할까요?", charNoneToast:"캐릭터를 없음으로 했어",
+  charAdd:"캐릭터 추가하기", charAddedToast:"캐릭터를 추가했어",
+  charConfirmQ:"이걸로 할까?", charConfirmOk:"OK", charConfirmCancel:"취소",
+  charChoiceTitle:"어느 쪽이 좋아?", charChoiceCutout:"배경 지운 쪽", charChoiceOriginal:"원본 그대로", charChoiceConfirm:"이걸로 할래", cuttingText:"오려내는 중…",
+  titlePanelTitle:"제목 변경", titleSave:"저장", titleChangedToast:"제목을 바꿨어",
+  titleNone:"이름을 없음으로 하기", titleNoneToast:"이름을 없음으로 했어",
+  bdayChange:"생일 변경하기", bdayPanelTitle:"생일 설정", bdayNone:"생일을 없음으로 하기", bdayNoneToast:"생일을 없음으로 했어",
+  unlockBtn:"전부 사용할 수 있게 하기", unlockTitle:"전부 사용할 수 있는 버전",
+  unlockDesc:"무료 버전은 사진 5장과 기념일 3개까지야. 전부 사용할 수 있는 버전(500엔)의 암호를 넣으면 사진은 100장까지, 기념일도 무제한이 돼",
+  unlockPlaceholder:"암호를 넣어줘", unlockDo:"해제하기",
+  unlockDescIap:"무료 버전은 사진 5장과 기념일 3개까지야. 전부 사용할 수 있는 버전은 앱 안에서의 구매(500엔)로 사용할 수 있게 돼",
+  unlockDone:"전부 사용할 수 있게 됐어", unlockWrong:"암호가 다른 것 같아",
+  limitPhotoTitle:"사진은 5장까지야",
+  limitPhotoMsg:"무료 버전에서는 사진이 5장까지야. 전부 사용할 수 있게 하면 사진을 100장까지 넣을 수 있어",
+  limitAnniTitle:"기념일은 3개까지야",
+  limitAnniMsg:"무료 버전에서는 기념일이 3개까지야. 전부 사용할 수 있게 하면 기념일도 무제한으로 넣을 수 있어"
+},
+zh: {
+  wizCharQ:"要加角色吗？", yes:"要", no:"不要",
+  wizCharPhoto:"发一张角色的照片吧", charPhotoHint:"背景空空的照片，抠图效果会更干净哦", choosePhoto:"选择照片", next:"下一步",
+  wizCharName:"输入想让角色称呼你的名字", namePlaceholder:"名字（昵称也可以）", decide:"确定", skip:"跳过",
+  wizColorQ:"你的应援色是什么？", customColor:"选择喜欢的颜色", noneSkip:"没有",
+  wizBirthdayQ:"你的生日是什么时候？", month:"月", day:"日",
+  wizPhotoTitle:"在这里添加照片吧", addPhotos:"添加照片",
+  tutTitle:"简单教程",
+  tutSec1:"1. 图库名称",
+  tutS1a:"・长按左上角的图库名称就可以修改",
+  tutS1b:"・也可以设置为无",
+  tutSec2:"2. 添加照片、输入文字与纪念日",
+  tutS2a:"・从右上角添加，或者长按照片也可以添加照片。",
+  tutS2b:"・可以输入想写的文字。",
+  tutS2c:"・纪念日也可以写在里面",
+  tutSec3:"更换角色",
+  tutS3a:"・长按角色就可以更换角色",
+  tutS3b:"・也可以把角色设置为无",
+  start:"开始",
+  emptyTitle:"还没有照片", settings:"设置",
+  editorTitle:"添加文字", capPlaceholder:"写下想放在这张照片上的文字",
+  fontMincho:"宋体", fontHand:"手写", fontRound:"圆体", fontBrush:"毛笔", fontSample:"你好",
+  translate:"翻译", translating:"翻译中…", translateFail:"没能翻译，所以保持原样了", translateSame:"是同一种语言哦",
+  back:"返回", save:"保存", savedToast:"保存好了",
+  deleteThis:"删除这张照片", lastOne:"最后一张不能删哦",
+  anniOpen:"纪念日", anniTitle:"纪念日留言", anniPlaceholder:"输入那天想显示的话",
+  anniSave:"保存纪念日", anniSaved:"纪念日保存好了", anniChanged:"纪念日改好了",
+  anniEdit:"编辑", anniDelete:"删除", anniBirthdayTag:"生日", anniAddedTag:"添加",
+  anniSetBirthday:"设置生日", anniUnset:"未设置", anniNeedMsg:"请输入文字",
+  anniEditBirthday:"编辑生日", anniEditUser:"编辑纪念日", anniBdayMsgPh:"留空就会用自动留言",
+  gridBtnText:"列表", gridTitle:"照片列表", captionedBadge:"有文字",
+  delTitle:"要删除吗？", delYes:"删除", cancelBtn:"取消", deletedToast:"照片删好了", deleteFail:"没能删除",
+  dupTitle:"这张一样的，也要加吗？", dupYes:"加上",
+  addedToast:"照片加好了", addFailOne:"那张照片没能加上", quotaToast:"空间满了，没能加上",
+  bulkBtn:"删除所有添加的照片", bulkTitle:"要删除所有添加的照片吗？", bulkYes:"全部删除",
+  bulkDone:"添加的照片全部删好了", noAdded:"没有添加的照片",
+  resetBtn:"重新开始", resetHint:"全部删掉，从最开始重新来",
+  resetQ1:"要回到最开始的状态吗？", resetQ2:"真的可以吗？", yesBtn:"是的", noBtn:"不",
+  charPanelTitle:"更换角色", charPhotoChange:"更换照片", charNameSave:"修改名字",
+  charChangedToast:"角色换好了", charNameChangedToast:"名字改好了",
+  charNone:"去掉角色", charNoneQ:"要去掉角色吗？", charNoneToast:"角色已去掉",
+  charAdd:"添加角色", charAddedToast:"角色已添加",
+  charConfirmQ:"就这张可以吗？", charConfirmOk:"OK", charConfirmCancel:"取消",
+  charChoiceTitle:"哪个更好?", charChoiceCutout:"抠图版", charChoiceOriginal:"原图", charChoiceConfirm:"就用这个", cuttingText:"正在抠图…",
+  titlePanelTitle:"修改标题", titleSave:"保存", titleChangedToast:"标题改好了",
+  titleNone:"去掉名称", titleNoneToast:"名称已去掉",
+  bdayChange:"修改生日", bdayPanelTitle:"生日设置", bdayNone:"去掉生日", bdayNoneToast:"生日已去掉",
+  unlockBtn:"解锁全部功能", unlockTitle:"完整版",
+  unlockDesc:"免费版最多可以放5张照片和3个纪念日。输入完整版（500日元）的口令，就可以放最多100张照片，纪念日也不限数量",
+  unlockPlaceholder:"请输入口令", unlockDo:"解锁",
+  unlockDescIap:"免费版最多可以放5张照片和3个纪念日。完整版将通过应用内购买（500日元）来解锁",
+  unlockDone:"全部功能都解锁了", unlockWrong:"口令好像不对",
+  limitPhotoTitle:"照片最多5张哦",
+  limitPhotoMsg:"免费版最多可以放5张照片。解锁全部功能后，最多可以放100张照片",
+  limitAnniTitle:"纪念日最多3个哦",
+  limitAnniMsg:"免费版最多可以放3个纪念日。解锁全部功能后，纪念日也不限数量"
+}};
+/* count / cap messages (functions of n) */
+function capMsg(n) {
+  if (lang === "en") return n + " photo(s) couldn't be added (limit)";
+  if (lang === "ko") return n + "장은 한도 때문에 추가하지 못했어";
+  if (lang === "zh") return n + " 张因为上限没能加上";
+  return n + "枚は上限で追加できなかったよ";
+}
+function addResultMsg(added, failed) {
+  if (lang === "en") return added > 0
+    ? "Added " + added + " photo(s) (" + failed + " couldn't be added)"
+    : "Couldn't add " + failed + " photo(s)";
+  if (lang === "ko") return added > 0
+    ? added + "장 추가했어 (" + failed + "장은 추가하지 못했어)"
+    : failed + "장 모두 추가하지 못했어";
+  if (lang === "zh") return added > 0
+    ? "加了 " + added + " 张（" + failed + " 张没能加上）"
+    : failed + " 张都没能加上";
+  return added > 0
+    ? added + "枚追加したよ（" + failed + "枚は追加できなかったよ）"
+    : failed + "枚とも追加できなかったよ";
+}
+function countMsg(n) {
+  if (lang === "en") return n + " photo(s)";
+  if (lang === "ko") return n + "장 있어";
+  if (lang === "zh") return "有 " + n + " 张";
+  return n + "枚あるよ";
+}
+function photoCountMsg() {
+  if (lang === "en") return photos.length + " / " + photoLimit();
+  if (lang === "ko") return photos.length + " / " + photoLimit() + "장";
+  if (lang === "zh") return photos.length + " / " + photoLimit() + " 张";
+  return photos.length + " / " + photoLimit() + " 枚";
+}
+
+/* character speech lines, per language; every 4th line uses the name */
+const LINES = {
+ja: { normal:["今日もおつかれさま","がんばったキミはえらい","推しパワーで充電中…","ゆっくり眺めてってね","キミの毎日を応援してるよ","疲れたらここで休んでいってね","今日のキミもキラキラしてる","無理だけはしないでね","明日もいい日になりますように","大好きだよ"],
+      named:["{name}、今日もがんばったね","{name}、おつかれさま","{name}、いつも応援してるよ","{name}、無理しないでね","{name}、大好きだよ","{name}、今日もえらいね"] },
+en: { normal:["You did great today","I'm cheering for you","Take your time and enjoy","Rest here whenever you're tired","You're shining today too","Don't push yourself too hard","Hope tomorrow is a good day too","Love you lots","Recharging with bias power…","I'm always on your side"],
+      named:["{name}, you did great today","{name}, I'm always cheering for you","{name}, don't push yourself","{name}, you're amazing","{name}, love you lots","{name}, take a good rest"] },
+ko: { normal:["오늘도 수고했어","오늘도 잘했어, 넌 최고야","최애 파워로 충전 중…","천천히 보고 가","너의 매일을 응원하고 있어","힘들면 여기서 쉬어 가","오늘의 너도 반짝반짝해","무리만은 하지 마","내일도 좋은 날이 되길","너무 좋아해"],
+      named:["{name}, 오늘도 수고했어","{name}, 늘 응원하고 있어","{name}, 무리하지 마","{name}, 너무 좋아해","{name}, 오늘도 잘했어","{name}, 푹 쉬어"] },
+zh: { normal:["今天也辛苦了","今天的你也很棒","正在用推し能量充电…","慢慢看吧","我会一直为你加油","累了就在这里休息一下","今天的你也闪闪发光","不要太勉强自己哦","希望明天也是好日子","最喜欢你了"],
+      named:["{name}，今天也辛苦了","{name}，我会一直为你加油","{name}，不要太勉强自己","{name}，最喜欢你了","{name}，今天也很棒","{name}，好好休息"] }
+};
+function birthdayTemplate(name) {
+  if (lang === "en") return name ? "Happy birthday, " + name + "!" : "Happy birthday!";
+  if (lang === "ko") return name ? name + ", 생일 축하해" : "생일 축하해";
+  if (lang === "zh") return name ? name + "，生日快乐" : "生日快乐";
+  return name ? name + " 誕生日おめでとう" : "誕生日おめでとう";
+}
+
+/* translation phrase dictionary: exact-phrase hits across the 4 languages */
+const PHRASES = [
+  { ja:"ありがとう", en:"Thank you", ko:"고마워", zh:"谢谢" },
+  { ja:"今日もありがとう", en:"Thanks for today", ko:"오늘도 고마워", zh:"今天也谢谢你" },
+  { ja:"大好き", en:"I really like you", ko:"너무 좋아해", zh:"最喜欢你了" },
+  { ja:"大好きだよ", en:"I really like you", ko:"너무 좋아해", zh:"最喜欢你了" },
+  { ja:"愛してる", en:"I love you", ko:"사랑해", zh:"我爱你" },
+  { ja:"すき", en:"I like you", ko:"좋아해", zh:"喜欢你" },
+  { ja:"おはよう", en:"Good morning", ko:"좋은 아침", zh:"早上好" },
+  { ja:"おやすみ", en:"Good night", ko:"잘 자", zh:"晚安" },
+  { ja:"いい夢みてね", en:"Sweet dreams", ko:"좋은 꿈 꿔", zh:"做个好梦" },
+  { ja:"おつかれさま", en:"You did great", ko:"수고했어", zh:"辛苦了" },
+  { ja:"今日もおつかれさま", en:"Great job today", ko:"오늘도 수고했어", zh:"今天也辛苦了" },
+  { ja:"おかえり", en:"Welcome back", ko:"다녀왔어", zh:"欢迎回来" },
+  { ja:"がんばって", en:"You can do it", ko:"힘내", zh:"加油" },
+  { ja:"ファイト", en:"Fight", ko:"파이팅", zh:"加油" },
+  { ja:"応援してる", en:"I'm cheering for you", ko:"응원하고 있어", zh:"我为你加油" },
+  { ja:"会いたい", en:"I miss you", ko:"보고 싶어", zh:"想你" },
+  { ja:"大丈夫", en:"It's okay", ko:"괜찮아", zh:"没关系" },
+  { ja:"無理しないで", en:"Don't push yourself", ko:"무리하지 마", zh:"不要勉强自己" },
+  { ja:"ゆっくり休んで", en:"Take a good rest", ko:"푹 쉬어", zh:"好好休息" },
+  { ja:"おめでとう", en:"Congratulations", ko:"축하해", zh:"恭喜" },
+  { ja:"誕生日おめでとう", en:"Happy birthday", ko:"생일 축하해", zh:"生日快乐" },
+  { ja:"最高", en:"The best", ko:"최고", zh:"最棒了" },
+  { ja:"かっこいい", en:"So cool", ko:"멋있어", zh:"好帅" },
+  { ja:"かわいい", en:"So cute", ko:"귀여워", zh:"好可爱" },
+  { ja:"素敵", en:"Wonderful", ko:"멋져", zh:"好棒" },
+  { ja:"幸せ", en:"Happy", ko:"행복", zh:"幸福" },
+  { ja:"笑顔", en:"Smile", ko:"미소", zh:"笑容" },
+  { ja:"夢", en:"Dream", ko:"꿈", zh:"梦想" },
+  { ja:"元気", en:"Healthy and well", ko:"건강", zh:"健康" },
+  { ja:"ずっと一緒", en:"Always together", ko:"계속 함께", zh:"一直在一起" },
+  { ja:"明日もよろしく", en:"See you tomorrow", ko:"내일도 잘 부탁해", zh:"明天见" }
+];
+const PHRASE_INDEX = {};
+PHRASES.forEach(p => {
+  ["ja","en","ko","zh"].forEach(l => {
+    const k = p[l].trim().toLowerCase();
+    if (!PHRASE_INDEX[k]) PHRASE_INDEX[k] = p;
+  });
+});
+function detectLang(text) {
+  if (/[가-힣]/.test(text)) return "ko";
+  if (/[ぁ-んァ-ヶ]/.test(text)) return "ja";
+  if (/[一-鿿]/.test(text)) return "zh";
+  return "en";
+}
+
+/* ================= state ================= */
+function loadJSON(key, fallback) {
+  try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
+  catch (e) { return fallback; }
+}
+function saveJSON(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+  catch (e) { return false; }
+}
+let setup = loadJSON(LS_SETUP, null);          // {lang, hasChar, charName, accent, birthday:{m,d}|null, birthdayMsg, done}
+let charSrc = loadJSON(LS_CHAR, null);         // character photo data URL
+let photos = loadJSON(LS_PHOTOS, []);          // [{id, src}] — every photo is user-added
+if (!Array.isArray(photos)) photos = [];
+photos = photos.filter(p => p && typeof p.src === "string" && p.src.indexOf("data:image/") === 0);
+let captions = loadJSON(LS_CAP, {});           // photo id -> {text, font}
+if (!captions || typeof captions !== "object" || Array.isArray(captions)) captions = {};
+let userAnni = loadJSON(LS_ANNI, []);          // [{month, day, message}]
+if (!Array.isArray(userAnni)) userAnni = [];
+let lang = (setup && setup.lang) || "ja";
+let galleryActive = false;
+
+/* stage title: 「推しギャラリー」 by default; a long-press on the title
+   lets the user rename it, and the custom title persists in LS_TITLE */
+const DEFAULT_TITLE = "推しギャラリー";
+/* the title has three states: a custom name, the default name, and
+   "none" (hidden). None is persisted as a sentinel string in LS_TITLE;
+   while hidden, an invisible #titleHit area stays in the title's place
+   so a long-press there can still reopen the rename panel. */
+const TITLE_NONE = "__none__";
+let titleNone = loadJSON(LS_TITLE, null) === TITLE_NONE;
+let galleryTitle = loadJSON(LS_TITLE, null);
+if (typeof galleryTitle !== "string" || !galleryTitle.trim() || galleryTitle === TITLE_NONE) galleryTitle = null;
+const appTitleEl = document.getElementById("appTitle");
+const titleHitEl = document.getElementById("titleHit");
+function applyTitle() {
+  if (titleNone) {
+    appTitleEl.style.display = "none";
+    titleHitEl.style.display = "block";
+  } else {
+    appTitleEl.style.display = "";
+    titleHitEl.style.display = "none";
+    appTitleEl.textContent = galleryTitle || DEFAULT_TITLE;
+  }
+}
+applyTitle();
+
+function t(key) { return (T[lang] && T[lang][key]) || T.ja[key] || key; }
+function applyI18n() {
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const v = t(el.getAttribute("data-i18n"));
+    if (typeof v === "string") el.textContent = v;
+  });
+  document.getElementById("capInput").placeholder = t("capPlaceholder");
+  document.getElementById("bdayMsg").placeholder = t("anniBdayMsgPh");
+  document.getElementById("anniMsg").placeholder = t("anniPlaceholder");
+  document.getElementById("anniEditMsg").placeholder = t("anniPlaceholder");
+  document.getElementById("charNameInput").placeholder = t("namePlaceholder");
+  document.getElementById("charPanelNameInput").placeholder = t("namePlaceholder");
+  const unlockInputEl = document.getElementById("unlockInput");
+  if (unlockInputEl) unlockInputEl.placeholder = t("unlockPlaceholder");
+  document.querySelectorAll(".fontSample").forEach(el => { el.textContent = t("fontSample"); });
+  document.getElementById("gridBtn").textContent = "▦ " + t("gridBtnText");
+}
+
+/* ================= accent color ================= */
+const PRESET_COLORS = [
+  { hex:"#ef4444", name:{ ja:"赤", en:"Red", ko:"빨강", zh:"红色" } },
+  { hex:"#f472b6", name:{ ja:"ピンク", en:"Pink", ko:"분홍", zh:"粉色" } },
+  { hex:"#fb923c", name:{ ja:"オレンジ", en:"Orange", ko:"주황", zh:"橙色" } },
+  { hex:"#facc15", name:{ ja:"黄色", en:"Yellow", ko:"노랑", zh:"黄色" } },
+  { hex:"#4ade80", name:{ ja:"緑", en:"Green", ko:"초록", zh:"绿色" } },
+  { hex:"#38bdf8", name:{ ja:"水色", en:"Light blue", ko:"하늘색", zh:"浅蓝色" } },
+  { hex:"#3b82f6", name:{ ja:"青", en:"Blue", ko:"파랑", zh:"蓝色" } },
+  { hex:"#a78bfa", name:{ ja:"紫", en:"Purple", ko:"보라", zh:"紫色" } },
+  { hex:"#f8fafc", name:{ ja:"白", en:"White", ko:"하양", zh:"白色" } },
+  { hex:"#1f2937", name:{ ja:"黒", en:"Black", ko:"검정", zh:"黑色" } }
+];
+function hexToRgb(h) {
+  h = String(h || "").replace("#", "");
+  if (h.length === 3) h = h.split("").map(c => c + c).join("");
+  const n = parseInt(h, 16);
+  if (isNaN(n)) return [139, 92, 246];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function setAccent(hex) {
+  const rgb = hexToRgb(hex);
+  const r = rgb[0], g = rgb[1], b = rgb[2];
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const root = document.documentElement.style;
+  root.setProperty("--acc", hex);
+  root.setProperty("--accSoft", "rgba(" + r + "," + g + "," + b + ",.42)");
+  root.setProperty("--accInk", lum > 0.6 ? "#1f2937" : "#ffffff");
+  const mix = lum < 0.45 ? [r, g, b].map(c => Math.round(c + (255 - c) * 0.55)) : [r, g, b];
+  root.setProperty("--accText", "rgb(" + mix[0] + "," + mix[1] + "," + mix[2] + ")");
+}
+
+/* ================= toast ================= */
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+/* ================= image helpers ================= */
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) { reject(new Error("no file")); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.onload = () => {
+      if (reader.result) resolve(reader.result);
+      else reject(new Error("empty file read"));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+function processPhotoFile(file, maxDim) {
+  return new Promise((resolve, reject) => {
+    if (!file) { reject(new Error("no file")); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("image load failed"));
+      img.onload = () => {
+        try {
+          if (!img.width || !img.height) { reject(new Error("image has no size")); return; }
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = width; canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, width, height);
+          /* A failed decode/draw (e.g. some HEIC photos on iOS) can
+             leave the canvas fully transparent WITHOUT throwing, and
+             toDataURL then returns a useless empty string. Detect both
+             so the caller can fall back to the original file instead
+             of silently storing (or dropping) a blank photo. */
+          try {
+            const probe = ctx.getImageData(0, 0, width, height).data;
+            let anyOpaque = false;
+            for (let i = 3; i < probe.length; i += 3988) {
+              if (probe[i] > 0) { anyOpaque = true; break; }
+            }
+            if (!anyOpaque) { reject(new Error("canvas came out blank")); return; }
+          } catch (probeErr) { /* if we cannot probe, trust the draw */ }
+          const url = canvas.toDataURL("image/jpeg", 0.72);
+          if (!url || url === "data:," || url.length < 12) {
+            reject(new Error("canvas export failed"));
+            return;
+          }
+          resolve(url);
+        } catch (e) { reject(e); }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+/* ---- character cut-out ------------------------------------------------
+   Pure pixel pass (testable without a DOM), best effort:
+   1. The reference background colour is averaged from the corners and
+      the flood tolerance ADAPTS to how much the border pixels vary
+      around it (tight for a clean flat background, looser for a noisy
+      one) instead of one fixed value.
+   2. Flood-fill from every edge removes only background CONNECTED to
+      the border, so a background-coloured part enclosed by the subject
+      (a white paw) always survives.
+   3. Tiny background-coloured specks that still touch the border are
+      removed as small connected components (border-touching only, so
+      enclosed subject parts are never candidates).
+   4. Edge pixels are decontaminated (their colour is un-blended from
+      the background colour) and the alpha edge is feathered, then
+      smoothed with a small blur at boundary pixels only.
+   Returns the bounding box of the remaining subject, or null. */
+function cutoutPixels(d, w, h) {
+  const N = w * h;
+  if (!N) return null;
+  // reference background colour: average of 4x4 patches at the corners
+  let br = 0, bgc = 0, bb = 0, cnt = 0;
+  const patch = Math.min(4, w, h);
+  const cornerXY = [[0, 0], [w - patch, 0], [0, h - patch], [w - patch, h - patch]];
+  for (const [cx, cy] of cornerXY) {
+    for (let y = cy; y < cy + patch; y++) {
+      for (let x = cx; x < cx + patch; x++) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] >= 10) { br += d[i]; bgc += d[i + 1]; bb += d[i + 2]; cnt++; }
+      }
+    }
+  }
+  if (cnt) { br /= cnt; bgc /= cnt; bb /= cnt; } else { br = 255; bgc = 255; bb = 255; }
+  // cached colour distance to the reference background, per pixel
+  const dist = new Float32Array(N);
+  for (let p = 0; p < N; p++) {
+    const i = p * 4;
+    const dr = d[i] - br, dg = d[i + 1] - bgc, db = d[i + 2] - bb;
+    dist[p] = Math.sqrt(dr * dr + dg * dg + db * db);
+  }
+  // adaptive tolerance: RMS spread of the border pixels that look like
+  // background around the reference colour (clean flat bg -> small
+  // spread -> tight tolerance; noisy bg -> larger spread -> looser,
+  // but always capped so a subject is never swallowed wholesale)
+  let sumSq = 0, samples = 0;
+  const borderSample = (p) => {
+    if (d[p * 4 + 3] < 10) return;
+    const dd = dist[p];
+    if (dd <= 160) { sumSq += dd * dd; samples++; }
+  };
+  for (let x = 0; x < w; x++) { borderSample(x); borderSample((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { borderSample(y * w); borderSample(y * w + (w - 1)); }
+  const sigma = samples >= 8 ? Math.sqrt(sumSq / samples) : 8;
+  const TOL = Math.min(100, Math.max(36, 30 + 1.1 * sigma));
+  const isBg = (p) => d[p * 4 + 3] < 10 || dist[p] <= TOL;
+  // pass 1: flood-fill the border-connected background
+  const removed = new Uint8Array(N);
+  const stack = [];
+  const pushIfBg = (p) => {
+    if (removed[p]) return;
+    if (isBg(p)) { removed[p] = 1; stack.push(p); }
+  };
+  for (let x = 0; x < w; x++) { pushIfBg(x); pushIfBg((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { pushIfBg(y * w); pushIfBg(y * w + (w - 1)); }
+  while (stack.length) {
+    const p = stack.pop();
+    const x = p % w, y = (p / w) | 0;
+    if (x > 0) pushIfBg(p - 1);
+    if (x < w - 1) pushIfBg(p + 1);
+    if (y > 0) pushIfBg(p - w);
+    if (y < h - 1) pushIfBg(p + w);
+  }
+  // pass 1.5: speck cleanup — small background-coloured components
+  // that still touch the image border (leftover islands near edges).
+  // Only border-touching components are visited, and only when tiny,
+  // so enclosed subject parts (white paws) can never be eaten.
+  const SPECK_TOL = TOL * 1.45;
+  const SPECK_MAX = Math.max(12, Math.min(150, Math.round(N * 0.00015)));
+  const seen = new Uint8Array(N);
+  const comp = [];
+  const visitSpeck = (seed) => {
+    comp.length = 0;
+    const st = [seed];
+    seen[seed] = 1;
+    while (st.length) {
+      const p = st.pop();
+      comp.push(p);
+      const x = p % w, y = (p / w) | 0;
+      const nb = [];
+      if (x > 0) nb.push(p - 1);
+      if (x < w - 1) nb.push(p + 1);
+      if (y > 0) nb.push(p - w);
+      if (y < h - 1) nb.push(p + w);
+      for (const q of nb) {
+        if (!seen[q] && !removed[q] && d[q * 4 + 3] >= 10 && dist[q] <= SPECK_TOL) {
+          seen[q] = 1; st.push(q);
+        }
+      }
+    }
+    if (comp.length <= SPECK_MAX) for (const p of comp) removed[p] = 1;
+  };
+  for (let x = 0; x < w; x++) {
+    for (const p of [x, (h - 1) * w + x]) {
+      if (!seen[p] && !removed[p] && d[p * 4 + 3] >= 10 && dist[p] <= SPECK_TOL) visitSpeck(p);
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (const p of [y * w, y * w + (w - 1)]) {
+      if (!seen[p] && !removed[p] && d[p * 4 + 3] >= 10 && dist[p] <= SPECK_TOL) visitSpeck(p);
+    }
+  }
+  // pass 2: decontaminate + feather the cut edge. Only kept pixels that
+  // touch the removed area are touched, so enclosed subject colours
+  // (a white paw inside the outline) keep their full colour and alpha.
+  const FEATHER = TOL * 2.0;
+  const touchesRemoved = (p, x, y) =>
+    (x > 0 && removed[p - 1]) || (x < w - 1 && removed[p + 1]) ||
+    (y > 0 && removed[p - w]) || (y < h - 1 && removed[p + w]);
+  for (let p = 0; p < N; p++) {
+    const i = p * 4;
+    if (removed[p]) { d[i + 3] = 0; continue; }
+    if (d[i + 3] < 10) continue;
+    const x = p % w, y = (p / w) | 0;
+    if (!touchesRemoved(p, x, y)) continue;
+    const dd = dist[p];
+    if (dd >= FEATHER) continue;
+    let a = (dd - TOL) / (FEATHER - TOL);
+    if (a < 0) a = 0; else if (a > 1) a = 1;
+    if (a >= 0.15) {
+      // un-blend: observed = fg*a + bg*(1-a)  =>  fg = (obs - bg*(1-a))/a
+      const inv = 1 - a;
+      for (let c = 0; c < 3; c++) {
+        const bgv = c === 0 ? br : (c === 1 ? bgc : bb);
+        let fg = (d[i + c] - bgv * inv) / a;
+        d[i + c] = fg < 0 ? 0 : (fg > 255 ? 255 : Math.round(fg));
+      }
+    }
+    d[i + 3] = Math.round(d[i + 3] * a);
+  }
+  // pass 2.5: smooth the alpha edge — 3x3 alpha average blended in at
+  // boundary pixels only, so the outline has no jagged steps
+  const alphaBefore = new Uint8Array(N);
+  for (let p = 0; p < N; p++) alphaBefore[p] = d[p * 4 + 3];
+  for (let p = 0; p < N; p++) {
+    if (removed[p] || d[p * 4 + 3] < 10) continue;
+    const x = p % w, y = (p / w) | 0;
+    if (!touchesRemoved(p, x, y)) continue;
+    let sum = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      const yy = y + dy;
+      if (yy < 0 || yy >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx;
+        if (xx < 0 || xx >= w) continue;
+        sum += alphaBefore[yy * w + xx]; n++;
+      }
+    }
+    if (n) d[p * 4 + 3] = Math.round(0.5 * alphaBefore[p] + 0.5 * (sum / n));
+  }
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let p = 0; p < N; p++) {
+    if (d[p * 4 + 3] > 10) {
+      const x = p % w, y = (p / w) | 0;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  return { minX, minY, maxX, maxY };
+}
+/* Draw an uploaded character image, cut the background out, trim to
+   the subject and return a transparent PNG data URL. Processing runs
+   at up to ~1200px for a cleaner edge; the stored result is capped at
+   ~800px so localStorage stays lean. */
+function cutoutCharacter(img) {
+  const PROC = 1200;
+  const STORE = 800;
+  const scale = Math.min(1, PROC / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, w, h);
+  const imageData = ctx.getImageData(0, 0, w, h);
+  const box = cutoutPixels(imageData.data, w, h);
+  if (!box) throw new Error("cutout removed everything");
+  ctx.putImageData(imageData, 0, 0);
+  const pad = 4;
+  const tx = Math.max(0, box.minX - pad), ty = Math.max(0, box.minY - pad);
+  const tw = Math.min(w, box.maxX + 1 + pad) - tx;
+  const th = Math.min(h, box.maxY + 1 + pad) - ty;
+  let out = document.createElement("canvas");
+  out.width = tw; out.height = th;
+  out.getContext("2d").drawImage(canvas, tx, ty, tw, th, 0, 0, tw, th);
+  if (Math.max(tw, th) > STORE) {
+    const s2 = STORE / Math.max(tw, th);
+    const sw = Math.max(1, Math.round(tw * s2));
+    const sh = Math.max(1, Math.round(th * s2));
+    const small = document.createElement("canvas");
+    small.width = sw; small.height = sh;
+    small.getContext("2d").drawImage(out, 0, 0, sw, sh);
+    out = small;
+  }
+  return out.toDataURL("image/png");
+}
+/* Character upload entry point: cut-out PNG when possible; any failure
+   falls back to the plain resized photo so the flow never breaks. */
+function processCharacterFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) { reject(new Error("no file")); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("image load failed"));
+      img.onload = () => {
+        try { resolve(cutoutCharacter(img)); }
+        catch (e) { processPhotoFile(file, 600).then(resolve, reject); }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+function loadFileImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) { reject(new Error("no file")); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("image load failed"));
+      img.onload = () => resolve(img);
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+/* ---- ML background removal (first choice for the cut-out) ------------
+   The edge flood-fill above cannot separate a person from a varied
+   real-photo background (a hallway, a room), so the primary cut-out is
+   now an on-device ML segmentation: @imgly/background-removal, loaded
+   at runtime from a pinned CDN URL (its model/wasm resources also come
+   from the library's own CDN). Strict safety: the whole attempt is
+   wrapped in a timeout and try/catch — offline, a blocked CDN or a
+   constrained in-app browser simply falls back to the flood-fill
+   result, and if that also fails, to the original photo. The flow can
+   never hang on the ML path. Test hooks: window.__oshiMlImport may
+   replace the module loader and window.__oshiMlTimeoutMs the timeout. */
+const ML_BG_VERSION = "1.7.0";
+const ML_BG_URL = "https://cdn.jsdelivr.net/npm/@imgly/background-removal@" + ML_BG_VERSION + "/+esm";
+let mlBgModulePromise = null;
+function loadMlBgModule() {
+  if (!mlBgModulePromise) {
+    const importer = (typeof window !== "undefined" && typeof window.__oshiMlImport === "function")
+      ? window.__oshiMlImport : (u) => import(u);
+    mlBgModulePromise = Promise.resolve()
+      .then(() => importer(ML_BG_URL))
+      .catch((e) => { mlBgModulePromise = null; throw e; });
+  }
+  return mlBgModulePromise;
+}
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("ml timeout")), ms))
+  ]);
+}
+/* ML result Blob -> stored PNG data URL, downscaled to max ~800px. */
+function blobToStoredPng(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error || new Error("ml result read failed"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("ml result image failed"));
+      img.onload = () => {
+        try {
+          if (!img.width || !img.height) { reject(new Error("ml result empty")); return; }
+          const s = Math.min(1, 800 / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * s));
+          const h = Math.max(1, Math.round(img.height * s));
+          const canvas = document.createElement("canvas");
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          /* sanity: a real cut-out must have SOME transparent pixels
+             (a fully opaque "cut-out" is a failure), but it must also
+             KEEP its subject — the light ML model sometimes returns a
+             mask that erases nearly everything (flat illustrations),
+             so a result that is more than ~97% transparent is just as
+             much a failure and falls back like any other bad result */
+          try {
+            const probe = ctx.getImageData(0, 0, w, h).data;
+            let transparent = 0;
+            const total = probe.length / 4;
+            for (let i = 3; i < probe.length; i += 4) {
+              if (probe[i] < 10) transparent++;
+            }
+            const ratio = total ? transparent / total : 0;
+            if (ratio <= 0) { reject(new Error("ml result has no transparency")); return; }
+            if (ratio > 0.97) { reject(new Error("ml result removed almost everything")); return; }
+          } catch (probeErr) { /* if we cannot probe, trust the result */ }
+          const url = canvas.toDataURL("image/png");
+          if (!url || url === "data:," || url.length < 12) { reject(new Error("ml export failed")); return; }
+          resolve(url);
+        } catch (e) { reject(e); }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+/* Phone-first ML input: a full-resolution camera photo (often ~4000px)
+   plus the default ~80MB model can exhaust an in-app browser's memory or
+   blow the timeout, silently dropping back to the weak flood-fill. The
+   character is only ever shown small and stored at max 800px, so feed
+   the model a max-1024px copy and the light quantized model (~40MB).
+   Any failure here just returns the original file for the ML attempt. */
+async function mlInputBlob(file) {
+  try {
+    const img = await loadFileImage(file);
+    const maxSide = Math.max(img.width, img.height);
+    if (!maxSide || maxSide <= 1024) return file;
+    const s = 1024 / maxSide;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.width * s));
+    canvas.height = Math.max(1, Math.round(img.height * s));
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    return blob || file;
+  } catch (e) { return file; }
+}
+async function mlCutoutCharacter(file) {
+  const mod = await loadMlBgModule();
+  const removeBackground = mod && (mod.removeBackground || mod.default);
+  if (typeof removeBackground !== "function") throw new Error("ml api missing");
+  const input = await mlInputBlob(file);
+  const blob = await removeBackground(input, {
+    model: "isnet_quint8",
+    output: { format: "image/png" }
+  });
+  if (!blob) throw new Error("ml returned nothing");
+  return blobToStoredPng(blob);
+}
+function showCuttingOverlay() {
+  const el = document.getElementById("cuttingOverlay");
+  if (el) el.classList.add("show");
+}
+function hideCuttingOverlay() {
+  const el = document.getElementById("cuttingOverlay");
+  if (el) el.classList.remove("show");
+}
+/* Produce BOTH character versions of an uploaded photo so the user can
+   choose: the cut-out (transparent PNG — ML first, flood-fill as the
+   fallback) and the original as-is (the usual resized JPEG). Either
+   side is null when that path failed; the promise rejects only when
+   neither version is usable. A 「切り取り中…」 overlay is shown while
+   the cut-out is computed and is always hidden again. */
+/* The same sanity window as the ML path, applied to ANY cut-out
+   candidate (ML or flood-fill) before it may be offered in the choice
+   view or stored: some transparency, but never more than ~97% — an
+   (almost) empty image is a failed cut-out, not a character. When the
+   ratio cannot be measured at all, the candidate is not blocked. */
+function measureTransparentRatio(src) {
+  return new Promise((resolve) => {
+    if (!src) { resolve(null); return; }
+    const img = new Image();
+    img.onerror = () => resolve(null);
+    img.onload = () => {
+      try {
+        const w = img.width, h = img.height;
+        if (!w || !h) { resolve(null); return; }
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h).data;
+        let transparent = 0;
+        const total = data.length / 4;
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] < 10) transparent++;
+        }
+        resolve(total ? transparent / total : null);
+      } catch (e) { resolve(null); }
+    };
+    img.src = src;
+  });
+}
+async function isUsableCutout(src) {
+  const ratio = await measureTransparentRatio(src);
+  if (ratio === null) return !!src;
+  return ratio > 0 && ratio <= 0.97;
+}
+async function processCharacterFileBoth(file) {
+  showCuttingOverlay();
+  try {
+    let cutout = null;
+    const mlTimeout = (typeof window !== "undefined" && window.__oshiMlTimeoutMs) || 60000;
+    try { cutout = await withTimeout(mlCutoutCharacter(file), mlTimeout); }
+    catch (e) { cutout = null; }
+    if (cutout && !(await isUsableCutout(cutout))) cutout = null;
+    let img = null;
+    try { img = await loadFileImage(file); } catch (e) { img = null; }
+    if (!cutout && img) {
+      try { cutout = cutoutCharacter(img); } catch (e) { cutout = null; }
+    }
+    if (cutout && !(await isUsableCutout(cutout))) cutout = null;
+    let original = null;
+    try { original = await processPhotoFile(file, 600); } catch (e) { original = null; }
+    if (!cutout && !original) throw new Error("character processing failed");
+    return { cutout, original };
+  } finally {
+    hideCuttingOverlay();
+  }
+}
+/* ---- character version choice (cut-out vs original) -------------------
+   Shown after a character photo is picked, in BOTH the setup wizard and
+   the long-press change panel. The two results sit side by side on a
+   checkerboard so the transparency is visible; tapping a card selects
+   it and 「これにする」 saves only the chosen version. Cancelling keeps
+   whatever character was there before. */
+let charChoiceState = null;
+function openCharChoice(cutout, original, onPick) {
+  charChoiceState = { cutout, original, selected: null, onPick };
+  document.getElementById("charChoiceCutoutImg").src = cutout;
+  document.getElementById("charChoiceOrigImg").src = original;
+  document.getElementById("charChoiceCutoutCard").classList.remove("selected");
+  document.getElementById("charChoiceOrigCard").classList.remove("selected");
+  document.getElementById("charChoiceOkBtn").disabled = true;
+  const m = document.getElementById("charChoiceModal");
+  setPanelBg(m);
+  m.classList.add("open");
+}
+function closeCharChoice(confirmed) {
+  document.getElementById("charChoiceModal").classList.remove("open");
+  const st = charChoiceState;
+  charChoiceState = null;
+  if (confirmed && st && st.onPick && st.selected) {
+    st.onPick(st.selected === "cutout" ? st.cutout : st.original);
+  }
+}
+function selectCharChoice(which) {
+  if (!charChoiceState) return;
+  charChoiceState.selected = which;
+  document.getElementById("charChoiceCutoutCard").classList.toggle("selected", which === "cutout");
+  document.getElementById("charChoiceOrigCard").classList.toggle("selected", which === "original");
+  document.getElementById("charChoiceOkBtn").disabled = false;
+}
+document.getElementById("charChoiceCutoutCard").addEventListener("click", () => selectCharChoice("cutout"));
+document.getElementById("charChoiceOrigCard").addEventListener("click", () => selectCharChoice("original"));
+document.getElementById("charChoiceOkBtn").addEventListener("click", () => closeCharChoice(true));
+document.getElementById("charChoiceCancelBtn").addEventListener("click", () => closeCharChoice(false));
+/* ---- character photo confirmation (これでいい?) -------------------------
+   Shown in ALL three character entry points (wizard step, long-press
+   change panel, editor add) immediately after a photo is picked and
+   BEFORE any cut-out work: nothing is processed, no 「切り取り中…」
+   overlay appears, until the user taps OK. キャンセル discards the
+   picked photo and returns to the previous screen with nothing
+   changed, so another photo can be picked. Only a plain file read
+   for the preview image happens before OK — never the pipeline. */
+let charConfirmState = null;
+function openCharConfirm(file, onOk) {
+  readFileAsDataURL(file).then((url) => {
+    charConfirmState = { file: file, onOk: onOk };
+    document.getElementById("charConfirmImg").src = url;
+    const m = document.getElementById("charConfirmModal");
+    setPanelBg(m);
+    m.classList.add("open");
+  }).catch(() => { toast(t("addFailOne")); });
+}
+function closeCharConfirm(ok) {
+  document.getElementById("charConfirmModal").classList.remove("open");
+  const st = charConfirmState;
+  charConfirmState = null;
+  if (ok && st && st.onOk) st.onOk(st.file);
+}
+document.getElementById("charConfirmOkBtn").addEventListener("click", () => closeCharConfirm(true));
+document.getElementById("charConfirmCancelBtn").addEventListener("click", () => closeCharConfirm(false));
+function makePhotoId() {
+  return "u_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 10);
+}
+/* duplicate check: 16x16 grayscale fingerprint, same method as the
+   existing galleries, so a re-saved copy of the same photo still matches */
+const fpCache = {};
+function photoFingerprint(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(null);
+    img.onload = () => {
+      try {
+        const S = 16;
+        const canvas = document.createElement("canvas");
+        canvas.width = S; canvas.height = S;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, S, S);
+        const data = ctx.getImageData(0, 0, S, S).data;
+        const fp = new Array(S * S);
+        for (let i = 0; i < S * S; i++) {
+          const o = i * 4;
+          fp[i] = Math.round(data[o] * 0.299 + data[o + 1] * 0.587 + data[o + 2] * 0.114);
+        }
+        resolve(fp);
+      } catch (e) { resolve(null); }
+    };
+    img.src = src;
+  });
+}
+function fingerprintsMatch(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]);
+  return diff / a.length <= 10;
+}
+async function isDuplicatePhoto(src) {
+  const cand = await photoFingerprint(src);
+  if (!cand) return false;
+  for (const p of photos) {
+    if (!Object.prototype.hasOwnProperty.call(fpCache, p.id)) {
+      fpCache[p.id] = await photoFingerprint(p.src);
+    }
+    if (fingerprintsMatch(cand, fpCache[p.id])) return true;
+  }
+  return false;
+}
+
+/* random translucent photo background for the panels */
+function setPanelBg(modalEl) {
+  if (!modalEl) return;
+  const img = modalEl.querySelector(".panelBgImg");
+  if (!img) return;
+  if (!photos.length) { img.src = ""; return; }
+  const p = photos[Math.floor(Math.random() * photos.length)];
+  if (p) img.src = p.src;
+}
+
+/* ================= setup wizard ================= */
+const wizardEl = document.getElementById("wizard");
+let draft = null;
+function freshDraft() {
+  return { lang:"ja", hasChar:false, charSrc:null, charName:"", accent:DEFAULT_ACCENT, birthday:null };
+}
+function showStep(id) {
+  document.querySelectorAll(".wizStep").forEach(s => s.classList.toggle("on", s.id === id));
+}
+function openWizard() {
+  draft = freshDraft();
+  lang = "ja";
+  applyI18n();
+  setAccent(DEFAULT_ACCENT);
+  buildColorChips();
+  fillWizardBirthday();
+  updateWizPhotoCount();
+  wizardEl.classList.add("open");
+  showStep("stepLang");
+}
+function buildColorChips() {
+  const wrap = document.getElementById("colorChips");
+  wrap.innerHTML = "";
+  PRESET_COLORS.forEach(c => {
+    const b = document.createElement("button");
+    b.className = "chipWrap";
+    b.type = "button";
+    b.setAttribute("data-color", c.hex);
+    const dot = document.createElement("span");
+    dot.className = "chip";
+    dot.style.background = c.hex;
+    const lbl = document.createElement("span");
+    lbl.textContent = c.name[lang] || c.name.ja;
+    b.appendChild(dot); b.appendChild(lbl);
+    b.addEventListener("click", () => {
+      draft.accent = c.hex;
+      setAccent(c.hex);
+      showStep("stepBirthday");
+    });
+    wrap.appendChild(b);
+  });
+}
+const ANNI_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function fillMonths(sel) {
+  sel.innerHTML = "";
+  for (let m = 1; m <= 12; m++) {
+    const o = document.createElement("option");
+    o.value = String(m); o.textContent = String(m);
+    sel.appendChild(o);
+  }
+}
+function fillDays(monthSel, daySel) {
+  const m = parseInt(monthSel.value || "1", 10);
+  const max = ANNI_DAYS[m - 1] || 31;
+  const prev = parseInt(daySel.value || "1", 10) || 1;
+  daySel.innerHTML = "";
+  for (let d = 1; d <= max; d++) {
+    const o = document.createElement("option");
+    o.value = String(d); o.textContent = String(d);
+    daySel.appendChild(o);
+  }
+  daySel.value = String(Math.min(prev, max));
+}
+function fillWizardBirthday() {
+  const m = document.getElementById("bMonth"), d = document.getElementById("bDay");
+  fillMonths(m); fillDays(m, d);
+}
+document.getElementById("bMonth").addEventListener("change", () => {
+  fillDays(document.getElementById("bMonth"), document.getElementById("bDay"));
+});
+document.querySelectorAll(".langBtn").forEach(b => {
+  b.addEventListener("click", () => {
+    draft.lang = b.getAttribute("data-lang");
+    lang = draft.lang;
+    applyI18n();
+    buildColorChips();
+    showStep("stepChar");
+  });
+});
+document.getElementById("charNo").addEventListener("click", () => {
+  draft.hasChar = false; draft.charSrc = null; draft.charName = "";
+  showStep("stepColor");
+});
+document.getElementById("charYes").addEventListener("click", () => {
+  draft.hasChar = true;
+  showStep("stepCharPhoto");
+});
+document.getElementById("charPhotoBtn").addEventListener("click", () => {
+  document.getElementById("charInput").click();
+});
+document.getElementById("charInput").addEventListener("change", (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  /* confirm first (これでいい?): the cut-out pipeline only runs after OK */
+  openCharConfirm(file, async (f) => {
+    try {
+      /* make both versions, then let the user pick: cut-out or original.
+         When the cut-out failed, the choice is skipped and the original
+         is used directly, exactly like the old flow. */
+      const both = await processCharacterFileBoth(f);
+      const apply = (src) => {
+        draft.charSrc = src;
+        const img = document.getElementById("charPreviewImg");
+        img.src = src; img.style.display = "block";
+        document.getElementById("charPreviewEmoji").style.display = "none";
+        document.getElementById("charPhotoNext").disabled = false;
+      };
+      if (both.cutout && both.original) openCharChoice(both.cutout, both.original, apply);
+      else apply(both.cutout || both.original);
+    } catch (err) { toast(t("addFailOne")); }
+  });
+});
+document.getElementById("charPhotoNext").addEventListener("click", () => {
+  if (!draft.charSrc) return;
+  showStep("stepCharName");
+});
+document.getElementById("charNameOk").addEventListener("click", () => {
+  draft.charName = document.getElementById("charNameInput").value.trim();
+  showStep("stepColor");
+});
+document.getElementById("charNameSkip").addEventListener("click", () => {
+  draft.charName = "";
+  showStep("stepColor");
+});
+document.getElementById("customColor").addEventListener("change", (e) => {
+  draft.accent = e.target.value;
+  setAccent(e.target.value);
+  showStep("stepBirthday");
+});
+document.getElementById("colorNone").addEventListener("click", () => {
+  draft.accent = DEFAULT_ACCENT;
+  setAccent(DEFAULT_ACCENT);
+  showStep("stepBirthday");
+});
+document.getElementById("bOk").addEventListener("click", () => {
+  draft.birthday = {
+    m: parseInt(document.getElementById("bMonth").value, 10),
+    d: parseInt(document.getElementById("bDay").value, 10)
+  };
+  showStep("stepPhotos");
+});
+document.getElementById("bSkip").addEventListener("click", () => {
+  draft.birthday = null;
+  showStep("stepPhotos");
+});
+function updateWizPhotoCount() {
+  document.getElementById("wizPhotoCount").textContent = photos.length ? photoCountMsg() : "";
+}
+document.getElementById("wizAddBtn").addEventListener("click", () => {
+  if (blockPhotoAdd()) return;
+  document.getElementById("wizPhotoInput").click();
+});
+document.getElementById("wizPhotoInput").addEventListener("change", async (e) => {
+  /* Snapshot before clearing value — see the photoInput handler. */
+  const files = Array.prototype.slice.call(e.target.files || []);
+  e.target.value = "";
+  await handlePhotoFiles(files, "wizard");
+  updateWizPhotoCount();
+});
+document.getElementById("wizPhotoNext").addEventListener("click", () => { showStep("stepGuide"); });
+document.getElementById("wizStart").addEventListener("click", () => {
+  setup = {
+    lang: draft.lang, hasChar: draft.hasChar, charName: draft.charName,
+    accent: draft.accent, birthday: draft.birthday, birthdayMsg: null, done: true
+  };
+  saveJSON(LS_SETUP, setup);
+  if (draft.hasChar && draft.charSrc) { charSrc = draft.charSrc; saveJSON(LS_CHAR, charSrc); }
+  else { charSrc = null; localStorage.removeItem(LS_CHAR); }
+  lang = setup.lang;
+  wizardEl.classList.remove("open");
+  enterGallery();
+});
+
+/* ================= slideshow ================= */
+const slideA = document.getElementById("slideA");
+const slideB = document.getElementById("slideB");
+let front = slideA, back = slideB;
+let order = [], orderPos = 0, currentIdx = 0;
+let modalOpen = false;
+let timer = null;
+let firstIdx = 0;
+
+function shuffled(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+  }
+  return a;
+}
+function newOrder(avoidFirst) {
+  order = shuffled(photos.map((_, i) => i));
+  if (photos.length > 1 && order[0] === avoidFirst) {
+    const tmp = order[0]; order[0] = order[1]; order[1] = tmp;
+  }
+  orderPos = 0;
+}
+function currentPhoto() { return photos[currentIdx] || null; }
+function renderCaption() {
+  const el = document.getElementById("captionText");
+  const p = currentPhoto();
+  const cap = p ? captions[p.id] : null;
+  if (cap && cap.text) {
+    el.textContent = cap.text;
+    el.className = cap.font || "f-round";
+    el.style.display = "";
+  } else {
+    el.textContent = "";
+    el.className = "";
+    el.style.display = "none";
+  }
+}
+let fadeTimer = null;
+function showPhoto(idx, instant) {
+  if (!photos.length) return;
+  currentIdx = ((idx % photos.length) + photos.length) % photos.length;
+  const src = photos[currentIdx].src;
+  if (instant) {
+    if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; }
+    front.src = src; front.classList.add("on"); back.classList.remove("on");
+  } else if (fadeTimer) {
+    /* A fade is still running: never queue behind it. Snap the running
+       fade to its end state and apply this change at once, so every
+       navigation — above all rapid prev/next taps — takes effect
+       immediately, one step per tap. */
+    const stage = document.getElementById("stage");
+    stage.classList.add("snap");
+    void stage.offsetWidth; /* let the no-transition state take effect */
+    back.src = src;
+    back.classList.add("on"); front.classList.remove("on");
+    const tmp = front; front = back; back = tmp;
+    setTimeout(() => stage.classList.remove("snap"), 30);
+    clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(() => { fadeTimer = null; }, 650);
+  } else {
+    back.src = src;
+    back.classList.add("on"); front.classList.remove("on");
+    const tmp = front; front = back; back = tmp;
+    fadeTimer = setTimeout(() => { fadeTimer = null; }, 650);
+  }
+  renderCaption();
+}
+function nextPhoto() {
+  if (photos.length < 2) return;
+  anniDismissed = true;
+  hideAnniOverlay();
+  orderPos++;
+  if (orderPos >= order.length) newOrder(currentIdx);
+  showPhoto(order[orderPos], false);
+}
+function prevPhoto() {
+  if (photos.length < 2) return;
+  anniDismissed = true;
+  hideAnniOverlay();
+  orderPos--;
+  if (orderPos < 0) orderPos = order.length - 1;
+  showPhoto(order[orderPos], false);
+}
+function startTimer() {
+  stopTimer();
+  if (!modalOpen && photos.length > 1) timer = setInterval(nextPhoto, 3000);
+}
+function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+function refreshStageUI() {
+  const empty = photos.length === 0;
+  document.getElementById("emptyState").classList.toggle("show", empty);
+  document.getElementById("prevBtn").style.display = photos.length > 1 ? "" : "none";
+  document.getElementById("nextBtn").style.display = photos.length > 1 ? "" : "none";
+  if (empty) { hideAnniOverlay(); document.getElementById("anniBtn").classList.remove("show"); }
+}
+function enterGallery() {
+  galleryActive = true;
+  lang = (setup && setup.lang) || "ja";
+  applyI18n();
+  setAccent((setup && setup.accent) || DEFAULT_ACCENT);
+  setupMascot();
+  if (photos.length) {
+    newOrder(-1);
+    showPhoto(order[0], true);
+    firstIdx = order[0];
+  } else {
+    firstIdx = 0;
+  }
+  anniDismissed = false;
+  refreshStageUI();
+  refreshAnni();
+  startTimer();
+}
+const prevBtn = document.getElementById("prevBtn");
+const nextBtn = document.getElementById("nextBtn");
+/* Step on pointerdown, not click: on touch browsers a click can be
+   delayed or swallowed (double-tap handling), which made fast
+   successive taps feel ignored. Every pointerdown is exactly one photo
+   step and restarts the auto-advance timer, as before. The click that
+   trails a pointer tap is ignored so one tap never steps twice; a bare
+   click (keyboard, or no pointer events) still steps as a fallback. */
+let navTapAt = 0;
+function navStep(dir) {
+  if (dir < 0) prevPhoto(); else nextPhoto();
+  stopTimer(); startTimer();
+}
+prevBtn.addEventListener("pointerdown", (e) => { e.stopPropagation(); navTapAt = Date.now(); navStep(-1); });
+nextBtn.addEventListener("pointerdown", (e) => { e.stopPropagation(); navTapAt = Date.now(); navStep(1); });
+prevBtn.addEventListener("click", () => { if (Date.now() - navTapAt < 700) return; navStep(-1); });
+nextBtn.addEventListener("click", () => { if (Date.now() - navTapAt < 700) return; navStep(1); });
+/* A tap on the photo opens the caption editor, and so does a
+   long-press — the tutorial promises both. The sheet opens on
+   pointerdown (the tap, unchanged), and an explicit long-press timer
+   runs alongside the same press: if the finger is still down and has
+   moved no more than ~10px after ~550ms, the press counts as a
+   long-press and arms a CLICK GUARD for the editor.
+   Why the guard is needed (the real-iPhone failure): when the sheet
+   rises under a finger that is still holding, the click the browser
+   dispatches on release lands INSIDE the now-open sheet — on
+   whichever control sits under the release point (もどる, 保存する,
+   写真を追加, …) — and instantly undoes the open, so a long-press
+   looks as if the editor never opened. A quick tap releases before
+   the sheet has risen into place, which is why only the long-press
+   failed. The guard swallows clicks inside the editor after a
+   long-press: it is armed for ~600ms from the long-press moment
+   and re-armed briefly at the lift itself, so the sheet opens
+   exactly once and stays open when the finger comes off. */
+let stagePress = null;
+let stageLpTimer = null;
+let editorClickGuardUntil = 0;
+let editorGuardPressSeen = true;
+function cancelStageLongPress() {
+  if (stageLpTimer) { clearTimeout(stageLpTimer); stageLpTimer = null; }
+}
+const stageEl = document.getElementById("stage");
+stageEl.addEventListener("pointerdown", (e) => {
+  if (!galleryActive || modalOpen) return;
+  if (e.target.closest("#mascot")) return;
+  if (e.target.closest("#anniBtn")) return;
+  if (e.target.closest(".navBtn")) return;
+  if (e.target.closest("#gridBtn")) return;
+  if (e.target.closest("#emptyState")) return;
+  if (e.target.closest("#appTitle")) return;
+  if (e.target.closest("#titleHit")) return;
+  openEditor();
+  cancelStageLongPress();
+  stagePress = { sx: e.clientX, sy: e.clientY, moved: false, lpFired: false };
+  stageLpTimer = setTimeout(() => {
+    stageLpTimer = null;
+    if (!stagePress || stagePress.moved) return;
+    /* Only arm the guard — never open anything here. If the sheet
+       this press opened is already gone (closed, or a reset returned
+       to the wizard), the press is stale: a late timer must not
+       resurrect the editor over whatever is on screen now. */
+    if (!editorEl.classList.contains("open")) return;
+    stagePress.lpFired = true;
+    editorGuardPressSeen = false;
+    editorClickGuardUntil = Date.now() + 600;
+    try { if (navigator.vibrate) navigator.vibrate(20); } catch (err) {}
+  }, 550);
+});
+stageEl.addEventListener("pointermove", (e) => {
+  if (!stagePress) return;
+  const dx = e.clientX - stagePress.sx, dy = e.clientY - stagePress.sy;
+  if (Math.hypot(dx, dy) > 10) { stagePress.moved = true; cancelStageLongPress(); }
+});
+function endStagePress() {
+  if (stagePress && stagePress.lpFired) {
+    /* The release click is dispatched right after pointerup: keep
+       the guard up a little past the lift so that click — not a
+       later, deliberate one — is the click that gets swallowed. */
+    editorClickGuardUntil = Date.now() + 400;
+  }
+  stagePress = null;
+  cancelStageLongPress();
+}
+window.addEventListener("pointerup", endStagePress);
+window.addEventListener("pointercancel", endStagePress);
+/* The guard itself: a capture-phase click listener on the sheet, so
+   it runs before every button handler inside the editor and can
+   swallow the stray release click wherever it lands (some webviews
+   fire a second compatibility click for one release, so swallowing
+   does not disarm it early — the window expiring does). A fresh
+   press INSIDE the sheet disarms it at once: a deliberate tap is
+   always preceded by its own pointerdown on the sheet, while the
+   stray release click is not (its pointerdown happened on the
+   stage, before the sheet was open), so a real tap on もどる right
+   after the lift is never eaten. */
+document.getElementById("editor").addEventListener("pointerdown", () => {
+  editorGuardPressSeen = true;
+  editorClickGuardUntil = 0;
+});
+document.getElementById("editor").addEventListener("click", (e) => {
+  if (!editorGuardPressSeen && Date.now() < editorClickGuardUntil) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
+
+/* ================= photo add pipeline ================= */
+let photoAddFrom = "editor";
+function commitPhoto(entry) {
+  const next = photos.concat(entry);
+  if (!saveJSON(LS_PHOTOS, next)) return false;
+  photos.push(entry);
+  return true;
+}
+let pendingDupResolve = null;
+const dupModal = document.getElementById("dupModal");
+function askDuplicate(entry) {
+  return new Promise((resolve) => {
+    pendingDupResolve = resolve;
+    document.getElementById("dupImg").src = entry.src;
+    setPanelBg(dupModal);
+    modalOpen = true; stopTimer();
+    dupModal.classList.add("open");
+  });
+}
+function closeDupConfirm(result) {
+  dupModal.classList.remove("open");
+  document.getElementById("dupImg").src = "";
+  const r = pendingDupResolve;
+  pendingDupResolve = null;
+  if (r) r(result);
+}
+document.getElementById("dupYesBtn").addEventListener("click", () => closeDupConfirm(true));
+document.getElementById("dupNoBtn").addEventListener("click", () => closeDupConfirm(false));
+async function handlePhotoFiles(fileList, from) {
+  photoAddFrom = from;
+  const files = Array.prototype.slice.call(fileList || []);
+  if (!files.length) return 0;
+  let added = 0, capped = 0, failed = 0, quotaHit = false, lastEntry = null;
+  for (const file of files) {
+    if (photos.length >= photoLimit()) { capped++; continue; }
+    /* Per-file isolation: one bad file must never kill the batch, and
+       no failure may pass silently. If the canvas resize fails (HEIC
+       decode quirks, iOS canvas/memory limits), fall back to storing
+       the file's original data URL so the photo still gets in. */
+    let src = null;
+    try { src = await processPhotoFile(file, 900); }
+    catch (e) { src = null; }
+    if (!src) {
+      try { src = await readFileAsDataURL(file); }
+      catch (e) { src = null; }
+    }
+    if (!src) { failed++; continue; }
+    const entry = { id: makePhotoId(), src: src };
+    /* The duplicate check must never block an add: any error inside
+       fingerprinting is treated as "not a duplicate". */
+    let dup = false;
+    try { dup = await isDuplicatePhoto(src); }
+    catch (e) { dup = false; }
+    if (dup) {
+      const ok = await askDuplicate(entry);
+      if (!ok) continue;
+    }
+    if (!commitPhoto(entry)) { failed++; quotaHit = true; break; }
+    added++; lastEntry = entry;
+  }
+  if (added > 0) {
+    refreshStageUI();
+    if (from === "editor") { closeEditorAndResume(); showPhoto(photos.indexOf(lastEntry), false); toast(t("addedToast")); }
+    else if (from === "grid") { closeGridAndResume(); showPhoto(photos.indexOf(lastEntry), false); toast(t("addedToast")); }
+    else if (from === "empty") {
+      newOrder(-1); firstIdx = order[0]; showPhoto(order[0], true);
+      anniDismissed = false; refreshAnni(); startTimer();
+      toast(t("addedToast"));
+    } else if (from === "wizard") {
+      if (!galleryActive) { /* gallery starts at はじめる */ }
+      toast(t("addedToast"));
+    }
+    if (galleryActive && photos.length) {
+      const idx = photos.indexOf(lastEntry);
+      if (order.indexOf(idx) < 0) order.push(idx);
+    }
+  }
+  /* failure reporting goes after the success toast so it stays
+     visible: how many made it and how many did not — never silence */
+  if (failed > 0) toast(addResultMsg(added, failed));
+  if (quotaHit) toast(t("quotaToast"));
+  /* the cap notice goes last so it is the toast that stays visible;
+     on the free version the cap opens the friendly limit panel with
+     a button into the unlock panel instead of a plain toast */
+  if (capped > 0) {
+    if (!unlocked) openLimitPanel("photo");
+    else toast(capMsg(capped));
+  }
+  return added;
+}
+document.getElementById("photoInput").addEventListener("change", async (e) => {
+  /* Snapshot the FileList into a plain array BEFORE clearing the
+     input: on iOS Safari/WKWebView, setting value="" can empty a
+     previously captured FileList, which made every add silently
+     see zero files. */
+  const files = Array.prototype.slice.call(e.target.files || []);
+  e.target.value = "";
+  await handlePhotoFiles(files, photoAddFrom);
+});
+document.getElementById("addPhotoBtn").addEventListener("click", () => {
+  if (blockPhotoAdd()) return;
+  photoAddFrom = "editor";
+  setPhotoMsg("");
+  document.getElementById("photoInput").click();
+});
+document.getElementById("emptyAddBtn").addEventListener("click", () => {
+  if (blockPhotoAdd()) return;
+  photoAddFrom = "empty";
+  document.getElementById("photoInput").click();
+});
+document.getElementById("emptySettingsBtn").addEventListener("click", () => { openEditor(); });
+
+/* ================= caption editor ================= */
+const editorEl = document.getElementById("editor");
+const capInput = document.getElementById("capInput");
+const photoMsg = document.getElementById("photoMsg");
+let editFont = "f-round";
+function setPhotoMsg(msg) { photoMsg.textContent = msg || ""; }
+function refreshPreview() {
+  const el = document.getElementById("captionText");
+  const text = capInput.value;
+  if (text && photos.length) {
+    el.textContent = text;
+    el.className = editFont;
+    el.style.display = "";
+  } else if (!photos.length) {
+    el.textContent = ""; el.style.display = "none";
+  } else {
+    el.textContent = ""; el.className = ""; el.style.display = "none";
+  }
+}
+function refreshFontSel() {
+  document.querySelectorAll(".fontOpt").forEach(b => {
+    b.classList.toggle("sel", b.getAttribute("data-font") === editFont);
+  });
+}
+function updatePhotoControls() {
+  const del = document.getElementById("deletePhotoBtn");
+  if (photos.length <= 1) {
+    del.style.display = "none";
+    if (photos.length === 1) setPhotoMsg(t("lastOne"));
+  } else {
+    del.style.display = "";
+  }
+}
+function openEditor() {
+  const p = currentPhoto();
+  editorEl.classList.toggle("nophoto", !p);
+  if (p) {
+    const cap = captions[p.id];
+    capInput.value = cap ? cap.text : "";
+    editFont = cap ? (cap.font || "f-round") : "f-round";
+  } else {
+    capInput.value = "";
+  }
+  document.getElementById("trNote").textContent = "";
+  document.getElementById("trPicker").classList.remove("open");
+  refreshFontSel(); refreshPreview();
+  setPhotoMsg("");
+  updatePhotoControls();
+  renderAnniList();
+  refreshCharAddZone();
+  refreshUnlockZone();
+  modalOpen = true; stopTimer();
+  setPanelBg(editorEl);
+  document.getElementById("stage").classList.add("editing");
+  editorEl.classList.add("open");
+}
+function closeEditorAndResume() {
+  editorEl.classList.remove("open");
+  document.getElementById("stage").classList.remove("editing");
+  modalOpen = false;
+  startTimer();
+}
+function cancelEditor() {
+  renderCaption();
+  closeEditorAndResume();
+}
+capInput.addEventListener("input", refreshPreview);
+document.querySelectorAll(".fontOpt").forEach(b => {
+  b.addEventListener("click", () => {
+    editFont = b.getAttribute("data-font");
+    refreshFontSel(); refreshPreview();
+  });
+});
+document.getElementById("editCancelBtn").addEventListener("click", cancelEditor);
+document.getElementById("capSaveBtn").addEventListener("click", () => {
+  const p = currentPhoto();
+  if (!p) { closeEditorAndResume(); return; }
+  const text = capInput.value.trim();
+  if (text) captions[p.id] = { text: text, font: editFont };
+  else delete captions[p.id];
+  saveJSON(LS_CAP, captions);
+  renderCaption();
+  toast(t("savedToast"));
+  closeEditorAndResume();
+});
+document.getElementById("deletePhotoBtn").addEventListener("click", () => {
+  const p = currentPhoto();
+  if (!p) return;
+  if (photos.length <= 1) { updatePhotoControls(); return; }
+  openDeleteConfirm(p, "editor");
+});
+
+/* ---------- caption translation: dictionary first, then MyMemory ---------- */
+const trPicker = document.getElementById("trPicker");
+const trNote = document.getElementById("trNote");
+document.getElementById("trBtn").addEventListener("click", () => {
+  trPicker.classList.toggle("open");
+});
+function translateViaApi(text, srcLang, tgtLang) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    let ctrl = null, timerId = null;
+    try { ctrl = new AbortController(); } catch (e) {}
+    timerId = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (e) {} finish(null); }, 4000);
+    const apiLang = (l) => l === "zh" ? "zh-CN" : l;
+    const url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) +
+      "&langpair=" + encodeURIComponent(apiLang(srcLang) + "|" + apiLang(tgtLang));
+    fetch(url, ctrl ? { signal: ctrl.signal } : {})
+      .then(r => r.json())
+      .then(j => {
+        clearTimeout(timerId);
+        const out = j && j.responseData && j.responseData.translatedText;
+        finish(typeof out === "string" && out.trim() ? out : null);
+      })
+      .catch(() => { clearTimeout(timerId); finish(null); });
+  });
+}
+async function translateCaption(tgtLang) {
+  const text = capInput.value.trim();
+  if (!text) return;
+  const srcLang = detectLang(text);
+  if (srcLang === tgtLang) { trNote.textContent = t("translateSame"); return; }
+  const hit = PHRASE_INDEX[text.toLowerCase()];
+  if (hit && hit[tgtLang]) {
+    capInput.value = hit[tgtLang];
+    trNote.textContent = "";
+    trPicker.classList.remove("open");
+    refreshPreview();
+    return;
+  }
+  trNote.textContent = t("translating");
+  const out = await translateViaApi(text, srcLang, tgtLang);
+  if (out) {
+    capInput.value = out;
+    trNote.textContent = "";
+    trPicker.classList.remove("open");
+    refreshPreview();
+  } else {
+    trNote.textContent = t("translateFail");
+  }
+}
+document.querySelectorAll(".trLang").forEach(b => {
+  b.addEventListener("click", () => { translateCaption(b.getAttribute("data-tlang")); });
+});
+
+/* ================= photo delete ================= */
+function removePhotoFromRotation(photo) {
+  const oldOrderIds = order.map(i => photos[i] && photos[i].id);
+  const orderIndex = oldOrderIds.indexOf(photo.id);
+  let targetId = null;
+  if (orderIndex >= 0 && oldOrderIds.length > 1) targetId = oldOrderIds[(orderIndex + 1) % oldOrderIds.length];
+  if (!targetId || targetId === photo.id) {
+    for (let i = 0; i < photos.length; i++) {
+      if (photos[i].id !== photo.id) { targetId = photos[i].id; break; }
+    }
+  }
+  const firstPhotoId = photos[firstIdx] && photos[firstIdx].id;
+  const currentId = photos[currentIdx] && photos[currentIdx].id;
+  const wasCurrent = currentId === photo.id;
+  const photoIdx = photos.findIndex(item => item.id === photo.id);
+  if (photoIdx >= 0) photos.splice(photoIdx, 1);
+  if (captions[photo.id]) { delete captions[photo.id]; saveJSON(LS_CAP, captions); }
+  delete fpCache[photo.id];
+  const remainingIds = oldOrderIds.filter(id => id && id !== photo.id);
+  order = remainingIds.map(id => photos.findIndex(item => item.id === id)).filter(i => i >= 0);
+  let targetIdx = -1;
+  if (!wasCurrent && currentId) targetIdx = photos.findIndex(item => item.id === currentId);
+  if (targetIdx < 0) targetIdx = photos.findIndex(item => item.id === targetId);
+  if (targetIdx < 0) targetIdx = 0;
+  if (firstPhotoId && firstPhotoId !== photo.id) {
+    const nf = photos.findIndex(item => item.id === firstPhotoId);
+    if (nf >= 0) firstIdx = nf;
+  } else if (firstPhotoId === photo.id) {
+    firstIdx = targetIdx;
+  }
+  orderPos = order.indexOf(targetIdx);
+  if (orderPos < 0 && order.length) { order.unshift(targetIdx); orderPos = 0; }
+  anniDismissed = true;
+  hideAnniOverlay();
+  return targetIdx;
+}
+let pendingDelete = null;
+const delModal = document.getElementById("delModal");
+function openDeleteConfirm(photo, from) {
+  if (!photo) return;
+  if (photos.length <= 1) { toast(t("lastOne")); return; }
+  pendingDelete = { id: photo.id, from: from };
+  document.getElementById("delImg").src = photo.src;
+  setPanelBg(delModal);
+  modalOpen = true; stopTimer();
+  delModal.classList.add("open");
+}
+function closeDeleteConfirm() {
+  delModal.classList.remove("open");
+  document.getElementById("delImg").src = "";
+  pendingDelete = null;
+}
+document.getElementById("delConfirmBtn").addEventListener("click", () => {
+  const pending = pendingDelete;
+  if (!pending) { closeDeleteConfirm(); return; }
+  const photo = photos.find(x => x.id === pending.id);
+  if (!photo) { closeDeleteConfirm(); if (pending.from === "grid") renderGrid(); return; }
+  if (photos.length <= 1) {
+    closeDeleteConfirm();
+    if (pending.from === "grid") renderGrid();
+    toast(t("lastOne"));
+    return;
+  }
+  const next = photos.filter(x => x.id !== photo.id);
+  if (!saveJSON(LS_PHOTOS, next)) {
+    closeDeleteConfirm();
+    if (pending.from === "grid") { toast(t("deleteFail")); renderGrid(); }
+    else setPhotoMsg(t("deleteFail"));
+    return;
+  }
+  closeDeleteConfirm();
+  if (pending.from === "grid") {
+    const targetIdx = removePhotoFromRotation(photo);
+    if (photos.length) showPhoto(targetIdx, true);
+    renderGrid();
+    refreshStageUI();
+    toast(t("deletedToast"));
+  } else {
+    const targetIdx = removePhotoFromRotation(photo);
+    closeEditorAndResume();
+    if (photos.length) showPhoto(targetIdx, false);
+    refreshStageUI();
+    toast(t("deletedToast"));
+  }
+});
+document.getElementById("delCancelBtn").addEventListener("click", closeDeleteConfirm);
+
+/* ================= photo grid ================= */
+const gridModal = document.getElementById("gridModal");
+const gridWrap = document.getElementById("gridWrap");
+const bulkDeleteBtn = document.getElementById("bulkDeleteBtn");
+function refreshBulkDeleteBtn() {
+  bulkDeleteBtn.classList.toggle("isEmpty", photos.length === 0);
+}
+function renderGrid() {
+  refreshBulkDeleteBtn();
+  gridWrap.innerHTML = "";
+  const addTile = document.createElement("div");
+  addTile.className = "gitem addTile";
+  const plus = document.createElement("div");
+  plus.textContent = "＋";
+  const lbl = document.createElement("div");
+  lbl.className = "addLbl"; lbl.textContent = t("addPhotos");
+  addTile.appendChild(plus); addTile.appendChild(lbl);
+  addTile.addEventListener("click", () => {
+    if (blockPhotoAdd()) return;
+    photoAddFrom = "grid";
+    document.getElementById("photoInput").click();
+  });
+  gridWrap.appendChild(addTile);
+  order.forEach((photoIdx) => {
+    const p = photos[photoIdx];
+    if (!p) return;
+    const item = document.createElement("div");
+    item.className = "gitem";
+    const img = document.createElement("img");
+    img.src = p.src; img.alt = "";
+    item.appendChild(img);
+    if (captions[p.id] && captions[p.id].text) {
+      const badge = document.createElement("span");
+      badge.className = "badge"; badge.textContent = t("captionedBadge");
+      item.appendChild(badge);
+    }
+    const del = document.createElement("button");
+    del.className = "del"; del.type = "button"; del.textContent = "×";
+    del.setAttribute("aria-label", "delete");
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (photos.length <= 1) { toast(t("lastOne")); return; }
+      openDeleteConfirm(p, "grid");
+    });
+    item.appendChild(del);
+    item.addEventListener("click", () => { jumpToPhoto(photoIdx); });
+    gridWrap.appendChild(item);
+  });
+}
+function jumpToPhoto(photoIdx) {
+  const pos = order.indexOf(photoIdx);
+  if (pos >= 0) orderPos = pos;
+  if (anniMsg && photoIdx === firstIdx) {
+    anniDismissed = false;
+    showPhoto(photoIdx, true);
+    closeGridAndResume();
+    showAnniOverlay();
+  } else {
+    anniDismissed = true;
+    hideAnniOverlay();
+    showPhoto(photoIdx, true);
+    closeGridAndResume();
+  }
+}
+function openGrid() {
+  renderGrid();
+  setPanelBg(gridModal);
+  modalOpen = true; stopTimer();
+  gridModal.classList.add("open");
+}
+function closeGridAndResume() {
+  gridModal.classList.remove("open");
+  modalOpen = false;
+  startTimer();
+}
+document.getElementById("gridBtn").addEventListener("pointerdown", (e) => { e.stopPropagation(); });
+document.getElementById("gridBtn").addEventListener("click", () => { if (galleryActive) openGrid(); });
+
+document.getElementById("gridCloseBtn").addEventListener("click", closeGridAndResume);
+
+/* bulk delete: here every photo is user-added, so this clears them all
+   (the gallery may become empty -> empty state) */
+const bulkDelModal = document.getElementById("bulkDelModal");
+function openBulkDeleteConfirm() {
+  if (!photos.length) { toast(t("noAdded")); return; }
+  document.getElementById("bulkDelCount").textContent = countMsg(photos.length);
+  setPanelBg(bulkDelModal);
+  modalOpen = true; stopTimer();
+  bulkDelModal.classList.add("open");
+}
+function closeBulkDeleteConfirm() { bulkDelModal.classList.remove("open"); }
+bulkDeleteBtn.addEventListener("click", openBulkDeleteConfirm);
+document.getElementById("bulkDelCancelBtn").addEventListener("click", closeBulkDeleteConfirm);
+document.getElementById("bulkDelConfirmBtn").addEventListener("click", () => {
+  if (!photos.length) { closeBulkDeleteConfirm(); return; }
+  if (!saveJSON(LS_PHOTOS, [])) { closeBulkDeleteConfirm(); toast(t("deleteFail")); renderGrid(); return; }
+  photos = [];
+  captions = {};
+  saveJSON(LS_CAP, captions);
+  Object.keys(fpCache).forEach(k => delete fpCache[k]);
+  order = []; orderPos = 0; currentIdx = 0; firstIdx = 0;
+  anniDismissed = true; hideAnniOverlay();
+  closeBulkDeleteConfirm();
+  renderGrid();
+  refreshStageUI();
+  toast(t("bulkDone"));
+});
+
+/* ================= anniversary ================= */
+let anniMsg = null;
+let anniDismissed = false;
+function anniKey(m, d) { return m + "/" + d; }
+function effectiveBirthdayMsg() {
+  if (!setup || !setup.birthday) return null;
+  if (setup.birthdayMsg) return setup.birthdayMsg;
+  return birthdayTemplate(setup.charName || "");
+}
+function anniForDate(m, d) {
+  const u = userAnni.find(a => a && a.month === m && a.day === d);
+  if (u) return u.message;
+  if (setup && setup.birthday && setup.birthday.m === m && setup.birthday.d === d) return effectiveBirthdayMsg();
+  return null;
+}
+function anniForToday() {
+  const now = new Date();
+  return anniForDate(now.getMonth() + 1, now.getDate());
+}
+const anniOverlay = document.getElementById("anniOverlay");
+const anniText = document.getElementById("anniText");
+const anniBtn = document.getElementById("anniBtn");
+function showAnniOverlay() {
+  if (!anniMsg || !photos.length) return;
+  anniText.innerHTML = "";
+  Array.from(anniMsg).forEach((ch, i) => {
+    const s = document.createElement("span");
+    s.className = "anniChar";
+    s.textContent = ch === " " ? " " : ch;
+    s.style.animationDelay = (i * 0.07).toFixed(2) + "s";
+    anniText.appendChild(s);
+  });
+  anniOverlay.classList.add("show");
+}
+function hideAnniOverlay() { anniOverlay.classList.remove("show"); }
+function refreshAnni() {
+  anniMsg = photos.length ? anniForToday() : null;
+  anniBtn.classList.toggle("show", !!anniMsg);
+  if (anniMsg && !anniDismissed) showAnniOverlay();
+  else hideAnniOverlay();
+}
+anniBtn.addEventListener("pointerdown", (e) => { e.stopPropagation(); });
+anniBtn.addEventListener("click", () => {
+  if (!anniMsg || !photos.length) return;
+  anniDismissed = false;
+  const rest = shuffled(photos.map((_, i) => i).filter(i => i !== firstIdx));
+  order = [firstIdx].concat(rest);
+  orderPos = 0;
+  showPhoto(firstIdx, false);
+  showAnniOverlay();
+  startTimer();
+});
+/* anniversary settings panel (inside the editor) */
+const anniMonthSel = document.getElementById("anniMonth");
+const anniDaySel = document.getElementById("anniDay");
+const anniMsgInput = document.getElementById("anniMsg");
+anniMonthSel.addEventListener("change", () => fillDays(anniMonthSel, anniDaySel));
+const anniEditForm = document.getElementById("anniEditForm");
+const anniEditTitle = document.getElementById("anniEditTitle");
+const anniEditMonthSel = document.getElementById("anniEditMonth");
+const anniEditDaySel = document.getElementById("anniEditDay");
+const anniEditMsgInput = document.getElementById("anniEditMsg");
+anniEditMonthSel.addEventListener("change", () => fillDays(anniEditMonthSel, anniEditDaySel));
+let anniEditTarget = null;   // {type:"birthday"} | {type:"user", index}
+function renderAnniList() {
+  const list = document.getElementById("anniList");
+  list.innerHTML = "";
+  function actBtn(label, onClick) {
+    const b = document.createElement("button");
+    b.className = "anniAct"; b.type = "button"; b.textContent = label;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+  function makeRow(dateStr, msgStr, tagText, tagCls, buttons) {
+    const row = document.createElement("div");
+    row.className = "anniItem";
+    const date = document.createElement("span");
+    date.className = "anniDate"; date.textContent = dateStr;
+    const txt = document.createElement("span");
+    txt.className = "anniMsgText"; txt.textContent = msgStr;
+    const tag = document.createElement("span");
+    tag.className = "anniTag" + (tagCls ? " " + tagCls : "");
+    tag.textContent = tagText;
+    row.appendChild(date); row.appendChild(txt); row.appendChild(tag);
+    buttons.forEach(b => row.appendChild(b));
+    list.appendChild(row);
+  }
+  /* the birthday row always comes first */
+  const bday = setup && setup.birthday;
+  const bBtns = [actBtn(t("anniEdit"), () => openAnniEdit({ type: "birthday" }))];
+  if (bday) {
+    bBtns.push(actBtn(t("anniDelete"), () => {
+      setup.birthday = null; setup.birthdayMsg = null;
+      saveJSON(LS_SETUP, setup);
+      if (anniEditTarget && anniEditTarget.type === "birthday") closeAnniEdit();
+      anniDismissed = false;
+      renderAnniList(); refreshAnni();
+    }));
+  }
+  makeRow(
+    bday ? (bday.m + "/" + bday.d) : t("anniSetBirthday"),
+    bday ? effectiveBirthdayMsg() : t("anniUnset"),
+    t("anniBirthdayTag"), "", bBtns
+  );
+  userAnni.forEach((a, i) => {
+    const btns = [
+      actBtn(t("anniEdit"), () => openAnniEdit({ type: "user", index: i })),
+      actBtn(t("anniDelete"), () => {
+        userAnni.splice(i, 1);
+        saveJSON(LS_ANNI, userAnni);
+        if (anniEditTarget && anniEditTarget.type === "user") {
+          if (anniEditTarget.index === i) closeAnniEdit();
+          else if (anniEditTarget.index > i) anniEditTarget.index -= 1;
+        }
+        anniDismissed = false;
+        renderAnniList(); refreshAnni();
+      })
+    ];
+    makeRow(a.month + "/" + a.day, a.message, t("anniAddedTag"), "usr", btns);
+  });
+}
+function openAnniEdit(target) {
+  anniEditTarget = target;
+  if (target.type === "birthday") {
+    anniEditTitle.textContent = t("anniEditBirthday");
+    const b = (setup && setup.birthday) || { m: 1, d: 1 };
+    anniEditMonthSel.value = String(b.m);
+    fillDays(anniEditMonthSel, anniEditDaySel);
+    anniEditDaySel.value = String(Math.min(b.d, ANNI_DAYS[b.m - 1] || 31));
+    anniEditMsgInput.value = (setup && setup.birthdayMsg) || "";
+    anniEditMsgInput.placeholder = t("anniBdayMsgPh");
+  } else {
+    const a = userAnni[target.index];
+    if (!a) { anniEditTarget = null; return; }
+    anniEditTitle.textContent = t("anniEditUser");
+    anniEditMonthSel.value = String(a.month);
+    fillDays(anniEditMonthSel, anniEditDaySel);
+    anniEditDaySel.value = String(Math.min(a.day, ANNI_DAYS[a.month - 1] || 31));
+    anniEditMsgInput.value = a.message;
+    anniEditMsgInput.placeholder = t("anniPlaceholder");
+  }
+  anniEditForm.classList.add("open");
+}
+function closeAnniEdit() {
+  anniEditTarget = null;
+  anniEditForm.classList.remove("open");
+}
+document.getElementById("anniEditCancelBtn").addEventListener("click", closeAnniEdit);
+document.getElementById("anniEditSaveBtn").addEventListener("click", () => {
+  if (!anniEditTarget || !setup) return;
+  const m = parseInt(anniEditMonthSel.value, 10);
+  const d = parseInt(anniEditDaySel.value, 10);
+  const msg = anniEditMsgInput.value.trim();
+  if (anniEditTarget.type === "birthday") {
+    if (!setup.birthday && anniLimitHit()) { closeAnniEdit(); openLimitPanel("anni"); return; }
+    setup.birthday = { m: m, d: d };
+    setup.birthdayMsg = msg || null;
+    saveJSON(LS_SETUP, setup);
+  } else {
+    const a = userAnni[anniEditTarget.index];
+    if (!a) { closeAnniEdit(); return; }
+    if (!msg) { toast(t("anniNeedMsg")); return; }
+    a.month = m; a.day = d; a.message = msg;
+    saveJSON(LS_ANNI, userAnni);
+  }
+  closeAnniEdit();
+  anniDismissed = false;
+  renderAnniList(); refreshAnni();
+  toast(t("anniChanged"));
+});
+document.getElementById("anniOpenBtn").addEventListener("click", () => {
+  document.getElementById("anniPanel").classList.toggle("open");
+});
+document.getElementById("anniAddBtn").addEventListener("click", () => {
+  if (anniLimitHit()) { openLimitPanel("anni"); return; }
+  const m = parseInt(anniMonthSel.value, 10);
+  const d = parseInt(anniDaySel.value, 10);
+  const msg = anniMsgInput.value.trim();
+  if (!msg) { toast(t("anniNeedMsg")); return; }
+  userAnni.push({ month: m, day: d, message: msg });
+  saveJSON(LS_ANNI, userAnni);
+  anniMsgInput.value = "";
+  anniDismissed = false;
+  renderAnniList(); refreshAnni();
+  toast(t("anniSaved"));
+});
+
+/* ================= birthday settings panel =================
+   Opened by the 「誕生日を変更する」 button in the editor's anniversary
+   section. Month/day + message edit the SAME built-in birthday the
+   wizard set (setup.birthday / setup.birthdayMsg), so the reveal and
+   ✨ behaviour stay exactly as they were. 「誕生日をなしにする」
+   removes it; saving with no birthday set creates it. */
+const birthdayModal = document.getElementById("birthdayModal");
+const bdayMonthSel = document.getElementById("bdayMonth");
+const bdayDaySel = document.getElementById("bdayDay");
+const bdayMsgInput = document.getElementById("bdayMsg");
+fillMonths(bdayMonthSel); fillDays(bdayMonthSel, bdayDaySel);
+bdayMonthSel.addEventListener("change", () => fillDays(bdayMonthSel, bdayDaySel));
+function openBirthdayPanel() {
+  if (!setup) return;
+  const b = setup.birthday;
+  bdayMonthSel.value = String(b ? b.m : 1);
+  fillDays(bdayMonthSel, bdayDaySel);
+  bdayDaySel.value = String(b ? Math.min(b.d, ANNI_DAYS[b.m - 1] || 31) : 1);
+  bdayMsgInput.value = setup.birthdayMsg || "";
+  setPanelBg(birthdayModal);
+  birthdayModal.classList.add("open");
+}
+function closeBirthdayPanel() {
+  birthdayModal.classList.remove("open");
+}
+document.getElementById("bdayOpenBtn").addEventListener("click", openBirthdayPanel);
+document.getElementById("bdayCancelBtn").addEventListener("click", closeBirthdayPanel);
+document.getElementById("bdaySaveBtn").addEventListener("click", () => {
+  if (!setup) return;
+  if (!setup.birthday && anniLimitHit()) { closeBirthdayPanel(); openLimitPanel("anni"); return; }
+  setup.birthday = {
+    m: parseInt(bdayMonthSel.value, 10),
+    d: parseInt(bdayDaySel.value, 10)
+  };
+  setup.birthdayMsg = bdayMsgInput.value.trim() || null;
+  saveJSON(LS_SETUP, setup);
+  closeBirthdayPanel();
+  anniDismissed = false;
+  renderAnniList(); refreshAnni();
+  toast(t("anniChanged"));
+});
+document.getElementById("bdayNoneBtn").addEventListener("click", () => {
+  if (!setup) return;
+  setup.birthday = null;
+  setup.birthdayMsg = null;
+  saveJSON(LS_SETUP, setup);
+  closeBirthdayPanel();
+  if (anniEditTarget && anniEditTarget.type === "birthday") closeAnniEdit();
+  anniDismissed = false;
+  renderAnniList(); refreshAnni();
+  toast(t("bdayNoneToast"));
+});
+
+/* ================= mascot (user's own character) ================= */
+const mascotEl = document.getElementById("mascot");
+const bubbleEl = document.getElementById("bubble");
+let mascotTapCount = 0, lastLine = "";
+let mascotUserMoved = false;
+function setupMascot() {
+  if (setup && setup.hasChar && charSrc) {
+    const img = document.getElementById("mascotImg");
+    img.src = charSrc;
+    mascotEl.style.display = "block";
+    placeMascotInitial();
+    // the large cut-out keeps its aspect ratio, so re-place once its real
+    // height is known (unless the user has already dragged it somewhere)
+    if (!img.complete || !img.naturalHeight) {
+      img.onload = () => { placeMascotInitial(); };
+    }
+    lastLine = composeLine();
+    setBubble(lastLine);
+  } else {
+    mascotEl.style.display = "none";
+  }
+}
+function composeLine() {
+  const set = LINES[lang] || LINES.ja;
+  const name = (setup && setup.charName) || "";
+  let line, tries = 0;
+  do {
+    if (name && mascotTapCount > 0 && mascotTapCount % 4 === 0) {
+      const tpl = set.named[Math.floor(Math.random() * set.named.length)];
+      line = tpl.split("{name}").join(name);
+    } else {
+      line = set.normal[Math.floor(Math.random() * set.normal.length)];
+    }
+    tries++;
+  } while (line === lastLine && tries < 10);
+  return line;
+}
+function setBubble(text) {
+  bubbleEl.textContent = text;
+  bubbleEl.classList.remove("pop");
+  void bubbleEl.offsetWidth;
+  bubbleEl.classList.add("pop");
+}
+function mascotSpeak() {
+  mascotTapCount++;
+  lastLine = composeLine();
+  setBubble(lastLine);
+}
+function placeMascotInitial() {
+  if (mascotUserMoved) return;
+  const stage = document.getElementById("stage");
+  const w = mascotEl.offsetWidth || Math.min(stage.clientWidth * 0.25, 150);
+  const h = mascotEl.offsetHeight || w;
+  const x = stage.clientWidth - w - 10;
+  const y = stage.clientHeight - h - 10;
+  mascotEl.style.left = Math.max(0, x) + "px";
+  mascotEl.style.top = Math.max(0, y) + "px";
+  updateBubbleSide();
+}
+function updateBubbleSide() {
+  const top = parseInt(mascotEl.style.top || "0", 10);
+  mascotEl.classList.toggle("below", top < 190);
+}
+let mascotDrag = null;
+/* Long-press (~600ms without moving) opens the character change panel.
+   Moving first cancels the long-press and becomes a drag, as before;
+   a quick tap still speaks, as before. A fired long-press suppresses
+   the tap-speech for that same press. */
+let mascotLpTimer = null;
+let mascotLpFired = false;
+function cancelMascotLongPress() {
+  if (mascotLpTimer) { clearTimeout(mascotLpTimer); mascotLpTimer = null; }
+  mascotEl.classList.remove("pressing");
+}
+mascotEl.addEventListener("pointerdown", (e) => {
+  e.stopPropagation();
+  e.preventDefault();
+  mascotDrag = { sx: e.clientX, sy: e.clientY, ox: mascotEl.offsetLeft, oy: mascotEl.offsetTop, moved: false };
+  mascotLpFired = false;
+  try { mascotEl.setPointerCapture(e.pointerId); } catch (err) {}
+  cancelMascotLongPress();
+  mascotLpTimer = setTimeout(() => {
+    mascotLpTimer = null;
+    if (!mascotDrag || mascotDrag.moved) return;
+    if (!setup || !setup.hasChar) return;
+    mascotLpFired = true;
+    mascotEl.classList.add("pressing");
+    try { if (navigator.vibrate) navigator.vibrate(30); } catch (err) {}
+    openCharPanel();
+  }, 600);
+});
+mascotEl.addEventListener("pointermove", (e) => {
+  if (!mascotDrag) return;
+  const dx = e.clientX - mascotDrag.sx, dy = e.clientY - mascotDrag.sy;
+  if (Math.abs(dx) + Math.abs(dy) > 8) mascotDrag.moved = true;
+  if (mascotDrag.moved) cancelMascotLongPress();
+  if (mascotDrag.moved) {
+    mascotUserMoved = true;
+    const stage = document.getElementById("stage");
+    const nx = Math.min(Math.max(0, mascotDrag.ox + dx), Math.max(0, stage.clientWidth - mascotEl.offsetWidth));
+    const ny = Math.min(Math.max(0, mascotDrag.oy + dy), Math.max(0, stage.clientHeight - mascotEl.offsetHeight));
+    mascotEl.style.left = nx + "px";
+    mascotEl.style.top = ny + "px";
+    updateBubbleSide();
+  }
+});
+mascotEl.addEventListener("pointerup", (e) => {
+  e.stopPropagation();
+  cancelMascotLongPress();
+  if (mascotDrag && !mascotDrag.moved && !mascotLpFired) mascotSpeak();
+  mascotDrag = null;
+  mascotLpFired = false;
+});
+mascotEl.addEventListener("pointercancel", () => {
+  cancelMascotLongPress();
+  mascotDrag = null;
+  mascotLpFired = false;
+});
+/* Stop iOS from starting a text selection / callout from the mascot press
+   itself (pointer events still fire; tap, drag and long-press unaffected). */
+mascotEl.addEventListener("touchstart", (e) => { e.preventDefault(); }, { passive: false });
+/* The system context menu must never appear over the app UI — least of all
+   over the character panel that a long-press just opened. Text fields are
+   not affected: they keep their normal editing behaviour. */
+[mascotEl, appTitleEl, titleHitEl, document.getElementById("stage"), document.getElementById("wizard"), document.getElementById("toast")]
+  .forEach((el) => { if (el) el.addEventListener("contextmenu", (e) => { e.preventDefault(); }); });
+document.querySelectorAll(".modal").forEach((el) => el.addEventListener("contextmenu", (e) => { e.preventDefault(); }));
+
+/* ================= character change panel (long-press) ================= */
+const charModal = document.getElementById("charModal");
+const charPanelNameInput = document.getElementById("charPanelNameInput");
+function openCharPanel() {
+  if (!setup || !setup.hasChar) return;
+  document.getElementById("charPanelImg").src = charSrc || "";
+  document.getElementById("charNoneConfirm").style.display = "none";
+  charPanelNameInput.value = setup.charName || "";
+  setPanelBg(charModal);
+  modalOpen = true; stopTimer();
+  charModal.classList.add("open");
+}
+function closeCharPanel() {
+  charModal.classList.remove("open");
+  modalOpen = false;
+  if (galleryActive) startTimer();
+}
+document.getElementById("charPanelCloseBtn").addEventListener("click", closeCharPanel);
+document.getElementById("charPhotoChangeBtn").addEventListener("click", () => {
+  document.getElementById("charPanelInput").click();
+});
+document.getElementById("charPanelInput").addEventListener("change", (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  /* confirm first (これでいい?): the cut-out pipeline only runs after OK */
+  openCharConfirm(file, async (f) => {
+    try {
+      /* same two versions as setup: the user picks cut-out or original in
+         the choice view; when the cut-out failed, the choice is skipped
+         and the original is stored directly, like the old flow */
+      const both = await processCharacterFileBoth(f);
+      const apply = (src) => {
+        charSrc = src;
+        if (!saveJSON(LS_CHAR, charSrc)) { toast(t("quotaToast")); return; }
+        document.getElementById("charPanelImg").src = charSrc;
+        setupMascot();
+        closeCharPanel();
+        toast(t("charChangedToast"));
+      };
+      if (both.cutout && both.original) openCharChoice(both.cutout, both.original, apply);
+      else apply(both.cutout || both.original);
+    } catch (err) { toast(t("addFailOne")); }
+  });
+});
+document.getElementById("charNameSaveBtn").addEventListener("click", () => {
+  if (!setup) return;
+  setup.charName = charPanelNameInput.value.trim();
+  saveJSON(LS_SETUP, setup);
+  closeCharPanel();
+  toast(t("charNameChangedToast"));
+});
+/* character "none": remove the character (image + call-name) after a
+   simple inline はい/いいえ confirmation inside the same panel */
+const charNoneConfirm = document.getElementById("charNoneConfirm");
+document.getElementById("charNoneBtn").addEventListener("click", () => {
+  charNoneConfirm.style.display = "";
+});
+document.getElementById("charNoneNoBtn").addEventListener("click", () => {
+  charNoneConfirm.style.display = "none";
+});
+document.getElementById("charNoneYesBtn").addEventListener("click", () => {
+  if (!setup) return;
+  setup.hasChar = false;
+  setup.charName = "";
+  saveJSON(LS_SETUP, setup);
+  charSrc = null;
+  try { localStorage.removeItem(LS_CHAR); } catch (e) {}
+  charNoneConfirm.style.display = "none";
+  closeCharPanel();
+  setupMascot();
+  refreshCharAddZone();
+  toast(t("charNoneToast"));
+});
+
+/* ================= character recovery (add from the editor) =================
+   While no character exists, the caption editor sheet shows a
+   「キャラクターを追加する」 section that runs the same photo-pick →
+   cut-out choice flow as setup. The call-name can be set afterwards by
+   long-pressing the character once it exists. */
+const charAddZone = document.getElementById("charAddZone");
+function refreshCharAddZone() {
+  const has = !!(setup && setup.hasChar && charSrc);
+  charAddZone.style.display = has ? "none" : "";
+}
+document.getElementById("charAddBtn").addEventListener("click", () => {
+  document.getElementById("charAddInput").click();
+});
+document.getElementById("charAddInput").addEventListener("change", (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  /* confirm first (これでいい?): the cut-out pipeline only runs after OK */
+  openCharConfirm(file, async (f) => {
+    try {
+      const both = await processCharacterFileBoth(f);
+      const apply = (src) => {
+        charSrc = src;
+        if (!saveJSON(LS_CHAR, charSrc)) { toast(t("quotaToast")); return; }
+        if (setup) { setup.hasChar = true; saveJSON(LS_SETUP, setup); }
+        setupMascot();
+        refreshCharAddZone();
+        toast(t("charAddedToast"));
+      };
+      if (both.cutout && both.original) openCharChoice(both.cutout, both.original, apply);
+      else apply(both.cutout || both.original);
+    } catch (err) { toast(t("addFailOne")); }
+  });
+});
+
+/* ================= title rename panel (long-press the stage title) =================
+   Same feel as the mascot long-press: hold ~600ms without moving to open
+   the panel; moving first cancels it; a normal tap on the title does
+   nothing (its pointerdown never reaches the stage's tap-to-edit). */
+const titleModal = document.getElementById("titleModal");
+const titleInput = document.getElementById("titleInput");
+function openTitlePanel() {
+  titleInput.value = titleNone ? "" : (galleryTitle || DEFAULT_TITLE);
+  setPanelBg(titleModal);
+  modalOpen = true; stopTimer();
+  titleModal.classList.add("open");
+}
+function closeTitlePanel() {
+  titleModal.classList.remove("open");
+  modalOpen = false;
+  if (galleryActive) startTimer();
+}
+document.getElementById("titleCancelBtn").addEventListener("click", closeTitlePanel);
+document.getElementById("titleSaveBtn").addEventListener("click", () => {
+  const v = titleInput.value.trim();
+  closeTitlePanel();
+  if (!v) return; /* empty = keep the current title (or keep "none") */
+  galleryTitle = v;
+  titleNone = false;
+  if (!saveJSON(LS_TITLE, galleryTitle)) { toast(t("quotaToast")); return; }
+  applyTitle();
+  toast(t("titleChangedToast"));
+});
+document.getElementById("titleNoneBtn").addEventListener("click", () => {
+  galleryTitle = null;
+  titleNone = true;
+  saveJSON(LS_TITLE, TITLE_NONE);
+  closeTitlePanel();
+  applyTitle();
+  toast(t("titleNoneToast"));
+});
+let titlePress = null;
+let titleLpTimer = null;
+let titleLpFired = false;
+let titlePressEl = null;
+function cancelTitleLongPress() {
+  if (titleLpTimer) { clearTimeout(titleLpTimer); titleLpTimer = null; }
+  appTitleEl.classList.remove("pressing");
+  titleHitEl.classList.remove("pressing");
+}
+/* The same long-press is bound to the visible title AND to the
+   invisible #titleHit area that replaces it while the title is set to
+   "none" — either way the rename panel can always be reopened. */
+function bindTitleLongPress(el) {
+  el.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    cancelTitleLongPress();
+    titlePress = { sx: e.clientX, sy: e.clientY, moved: false };
+    titlePressEl = el;
+    titleLpFired = false;
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    titleLpTimer = setTimeout(() => {
+      titleLpTimer = null;
+      if (!titlePress || titlePress.moved) return;
+      titleLpFired = true;
+      el.classList.add("pressing");
+      try { if (navigator.vibrate) navigator.vibrate(30); } catch (err) {}
+      openTitlePanel();
+    }, 600);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!titlePress || titlePressEl !== el) return;
+    const dx = e.clientX - titlePress.sx, dy = e.clientY - titlePress.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 8) titlePress.moved = true;
+    if (titlePress.moved) cancelTitleLongPress();
+  });
+  const endPress = (e) => {
+    e.stopPropagation();
+    cancelTitleLongPress();
+    if (titlePressEl === el) { titlePress = null; titlePressEl = null; }
+    titleLpFired = false;
+  };
+  el.addEventListener("pointerup", endPress);
+  el.addEventListener("pointercancel", endPress);
+  /* Stop iOS from starting a text selection / callout from the press
+     itself (the no-callout CSS on #stage children already covers both
+     elements; this also blocks the selection gesture at the source). */
+  el.addEventListener("touchstart", (e) => { e.preventDefault(); }, { passive: false });
+}
+bindTitleLongPress(appTitleEl);
+bindTitleLongPress(titleHitEl);
+
+/* ================= freemium: unlock & limit panels ================= */
+const unlockModal = document.getElementById("unlockModal");
+const unlockInput = document.getElementById("unlockInput");   // null in the app ("iap") build: the field is not in its HTML
+const unlockMsgEl = document.getElementById("unlockMsg");
+const unlockOkBtn = document.getElementById("unlockOkBtn");   // null in the app ("iap") build
+const limitModal = document.getElementById("limitModal");
+function refreshUnlockZone() {
+  document.getElementById("unlockZone").style.display = unlocked ? "none" : "";
+}
+function openUnlockPanel() {
+  if (unlockInput) unlockInput.value = "";
+  if (unlockMsgEl) unlockMsgEl.textContent = "";
+  if (UNLOCK_MODE === "iap") {
+    /* app build: no code entry — the panel only explains that the full
+       version is unlocked by an in-app purchase inside the app */
+    const desc = unlockModal.querySelector(".unlockDesc");
+    if (desc) desc.textContent = t("unlockDescIap");
+  }
+  setPanelBg(unlockModal);
+  modalOpen = true; stopTimer();
+  unlockModal.classList.add("open");
+}
+function closeUnlockPanel() { unlockModal.classList.remove("open"); }
+function openLimitPanel(kind) {
+  document.getElementById("limitTitle").textContent = t(kind === "anni" ? "limitAnniTitle" : "limitPhotoTitle");
+  document.getElementById("limitMsg").textContent = t(kind === "anni" ? "limitAnniMsg" : "limitPhotoMsg");
+  setPanelBg(limitModal);
+  modalOpen = true; stopTimer();
+  limitModal.classList.add("open");
+}
+function closeLimitPanel() { limitModal.classList.remove("open"); }
+/* returns true when the free photo limit blocks adding more photos */
+function blockPhotoAdd() {
+  if (!unlocked && photos.length >= FREE_PHOTOS) { openLimitPanel("photo"); return true; }
+  return false;
+}
+document.getElementById("unlockOpenBtn").addEventListener("click", openUnlockPanel);
+document.getElementById("unlockCancelBtn").addEventListener("click", closeUnlockPanel);
+if (unlockOkBtn) unlockOkBtn.addEventListener("click", () => {
+  if (UNLOCK_MODE !== "code" || !unlockInput) return;
+  if (unlockInput.value.trim() === UNLOCK_CODE) {
+    unlocked = true;
+    try { localStorage.setItem(LS_UNLOCKED, "1"); } catch (e) {}
+    closeUnlockPanel();
+    refreshUnlockZone();
+    toast(t("unlockDone"));
+  } else if (unlockMsgEl) {
+    unlockMsgEl.textContent = t("unlockWrong");
+  }
+});
+document.getElementById("limitCloseBtn").addEventListener("click", closeLimitPanel);
+document.getElementById("limitUnlockBtn").addEventListener("click", () => {
+  closeLimitPanel();
+  openUnlockPanel();
+});
+
+/* ================= まっさら (reset): bottom of the editor sheet =================
+   Two はい in a row are required: the first confirm asks
+   「1番初めの状態に戻りますがいいですか?」, the second asks
+   「ほんとにいいですか?」. One はい alone changes nothing. */
+const resetModal = document.getElementById("resetModal");
+const resetTitle = document.getElementById("resetTitle");
+let resetStep = 0;
+function openResetConfirm() {
+  resetStep = 1;
+  resetTitle.textContent = t("resetQ1");
+  setPanelBg(resetModal);
+  modalOpen = true; stopTimer();
+  resetModal.classList.add("open");
+}
+function closeResetConfirm() {
+  resetModal.classList.remove("open");
+  resetStep = 0;
+}
+document.getElementById("resetBtn").addEventListener("click", openResetConfirm);
+document.getElementById("resetNoBtn").addEventListener("click", closeResetConfirm);
+document.getElementById("resetYesBtn").addEventListener("click", () => {
+  if (resetStep === 1) {
+    resetStep = 2;
+    resetTitle.textContent = t("resetQ2");
+    return;
+  }
+  if (resetStep === 2) doReset();
+});
+function doReset() {
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    /* the unlock flag is a purchase state, not content: it survives reset */
+    if (k && k.indexOf(LS_PREFIX) === 0 && k !== LS_UNLOCKED) keys.push(k);
+  }
+  keys.forEach(k => localStorage.removeItem(k));
+  /* wipe in-memory state and go back to setup step 1 */
+  setup = null; charSrc = null; photos = []; captions = {}; userAnni = [];
+  galleryTitle = null; titleNone = false; applyTitle(); /* LS_TITLE (name or none-sentinel) went with the other mygallery_ keys */
+  Object.keys(fpCache).forEach(k => delete fpCache[k]);
+  order = []; orderPos = 0; currentIdx = 0; firstIdx = 0;
+  anniMsg = null; anniDismissed = false;
+  mascotTapCount = 0; lastLine = "";
+  galleryActive = false;
+  stopTimer();
+  closeResetConfirm();
+  [editorEl, gridModal, dupModal, delModal, bulkDelModal, charModal, titleModal, birthdayModal, unlockModal, limitModal, document.getElementById("charChoiceModal"), document.getElementById("charConfirmModal")].forEach(m => m.classList.remove("open"));
+  charConfirmState = null;
+  charNoneConfirm.style.display = "none";
+  document.getElementById("stage").classList.remove("editing");
+  modalOpen = false;
+  hideAnniOverlay();
+  document.getElementById("anniBtn").classList.remove("show");
+  mascotEl.style.display = "none";
+  /* leave no photo layer behind at all: clear any running fade and
+     take BOTH slides out of the visible state before the wizard opens,
+     so the stage behind setup can never show a leftover/double image */
+  if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; }
+  front.classList.remove("on"); back.classList.remove("on");
+  front.src = ""; back.src = "";
+  renderCaption();
+  refreshStageUI();
+  /* reset the wizard's own inputs for a clean first run */
+  document.getElementById("charNameInput").value = "";
+  document.getElementById("charPreviewImg").style.display = "none";
+  document.getElementById("charPreviewEmoji").style.display = "";
+  document.getElementById("charPhotoNext").disabled = true;
+  openWizard();
+}
+
+/* ================= sheets: drag the handle down to retract ================= */
+function attachSheetDrag(headEl, sheetEl, onClose) {
+  let drag = null;
+  let snapTimer = null;
+  headEl.addEventListener("pointerdown", (e) => {
+    if (!sheetEl.classList.contains("open")) return;
+    if (e.button !== undefined && e.button > 0) return;
+    if (snapTimer) { clearTimeout(snapTimer); snapTimer = null; }
+    drag = { pointerId: e.pointerId, startY: e.clientY, dy: 0 };
+    sheetEl.style.transition = "none";
+    try { headEl.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  headEl.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dy = Math.max(0, e.clientY - drag.startY);
+    drag.dy = dy;
+    sheetEl.style.transform = "translateY(" + dy + "px)";
+  });
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dy = drag.dy;
+    drag = null;
+    if (dy > 80) {
+      sheetEl.style.transform = "";
+      sheetEl.style.transition = "";
+      onClose();
+    } else {
+      sheetEl.style.transition = "transform .25s ease";
+      sheetEl.style.transform = "translateY(0px)";
+      snapTimer = setTimeout(() => {
+        sheetEl.style.transform = "";
+        sheetEl.style.transition = "";
+        snapTimer = null;
+      }, 260);
+    }
+  }
+  headEl.addEventListener("pointerup", endDrag);
+  headEl.addEventListener("pointercancel", endDrag);
+}
+attachSheetDrag(document.getElementById("sheetHead"), editorEl, cancelEditor);
+attachSheetDrag(document.getElementById("gridHead"), gridModal, closeGridAndResume);
+
+/* ================= boot ================= */
+fillMonths(anniMonthSel); fillDays(anniMonthSel, anniDaySel);
+fillMonths(anniEditMonthSel); fillDays(anniEditMonthSel, anniEditDaySel);
+if (setup && setup.done) {
+  enterGallery();
+} else {
+  openWizard();
+}
+window.addEventListener("resize", () => {
+  if (mascotEl.style.display === "none") return;
+  const stage = document.getElementById("stage");
+  const x = Math.min(mascotEl.offsetLeft, Math.max(0, stage.clientWidth - mascotEl.offsetWidth));
+  const y = Math.min(mascotEl.offsetTop, Math.max(0, stage.clientHeight - mascotEl.offsetHeight));
+  mascotEl.style.left = Math.max(0, x) + "px";
+  mascotEl.style.top = Math.max(0, y) + "px";
+  updateBubbleSide();
+});
+</script>
+</body>
+</html>
